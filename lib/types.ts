@@ -10,7 +10,61 @@ export interface Profile {
   full_name: string;
   role: 'teacher' | 'student';
   phone?: string;
+  school: string;
+  avatar_url: string | null;
+  is_student: boolean;
   created_at: string;
+}
+
+export interface StudentProfile extends Profile {
+  email: string;
+}
+
+export interface ProgressPaper {
+  id: string;
+  teacher_id: string;
+  title: string;
+  paper_date: string;
+  part1_max: number;
+  part2_max: number;
+  created_at: string;
+}
+
+export interface PaperMark {
+  student_id: string;
+  full_name: string;
+  school: string;
+  part1_score: number | null;
+  part2_score: number | null;
+}
+
+export interface ProgressPoint extends ProgressPaper {
+  teacher_name: string;
+  part1_score: number | null;
+  part2_score: number | null;
+  part1_average: number | null;
+  part1_highest: number | null;
+  part2_average: number | null;
+  part2_highest: number | null;
+  combined_average: number | null;
+  combined_highest: number | null;
+  part1_count: number;
+  part2_count: number;
+  combined_count: number;
+}
+
+export interface StudentProgress {
+  student: Pick<Profile, 'id' | 'full_name' | 'school' | 'is_student' | 'avatar_url'>;
+  points: ProgressPoint[];
+}
+
+export interface TopPerformer {
+  student_id: string;
+  full_name: string;
+  school: string;
+  avatar_url: string | null;
+  score: number;
+  rank: number;
 }
 
 export interface Exam {

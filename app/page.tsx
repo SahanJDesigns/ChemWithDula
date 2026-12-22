@@ -22,6 +22,7 @@ function AuthForm() {
   );
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
+  const [school, setSchool] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -47,6 +48,7 @@ function AuthForm() {
         full_name: fullName.trim(),
         role,
         phone: phone.trim(),
+        school: school.trim(),
       });
       if (signUpError) throw signUpError;
       if (data?.user) {
@@ -176,6 +178,14 @@ function AuthForm() {
                   required
                   className="mt-1.5"
                 />
+              </div>
+            )}
+
+            {tab === 'signup' && role === 'student' && (
+              <div>
+                <Label htmlFor="school">School</Label>
+                <Input id="school" value={school} onChange={(e) => setSchool(e.target.value)}
+                  placeholder="School name" maxLength={200} className="mt-1.5" />
               </div>
             )}
 

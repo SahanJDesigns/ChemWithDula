@@ -35,7 +35,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const refreshProfile = async () => {
-    if (user) await fetchProfile(user.id);
+    const { data: { session } } = await neon.auth.getSession();
+    setUser(session?.user ?? null);
+    if (session?.user) await fetchProfile(session.user.id);
+    else setProfile(null);
   };
 
   useEffect(() => {

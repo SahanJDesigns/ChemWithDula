@@ -32,7 +32,7 @@ export async function POST(req: Request) {
 
     // Query profile
     let [profile] = await sql`
-      SELECT id, full_name, role, phone, created_at
+      SELECT id, full_name, role, phone, school, is_student, created_at
       FROM profiles
       WHERE id = ${user.id}
       LIMIT 1;
@@ -41,9 +41,9 @@ export async function POST(req: Request) {
     if (!profile) {
       // Auto-heal profile if missing
       [profile] = await sql`
-        INSERT INTO profiles (id, full_name, role, phone)
-        VALUES (${user.id}, ${user.full_name}, ${user.role}, ${user.phone || ''})
-        RETURNING id, full_name, role, phone, created_at;
+        INSERT INTO profiles (id, full_name, role, phone, is_student)
+        VALUES (${user.id}, ${user.full_name}, ${user.role}, ${user.phone || ''}, ${user.role === 'student'})
+        RETURNING *;
       `;
     }
 

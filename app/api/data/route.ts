@@ -9,17 +9,27 @@ const ALLOWED_TABLES = new Set([
   'exam_attempts',
   'student_answers',
   'profiles',
-  'users',
 ]);
 
 export async function POST(req: Request) {
   try {
     const authUser = await getAuthUser();
+    if (!authUser) {
+      return NextResponse.json({ error: 'Sign in to access data.' }, { status: 401 });
+    }
     const body = await req.json();
     const { action, table, select, filters = [], order, limit, data, conflict } = body;
 
     if (!ALLOWED_TABLES.has(table)) {
       return NextResponse.json({ error: `Invalid table: ${table}` }, { status: 400 });
+    }
+
+    if (table === 'profiles') {
+      if (action !== 'select') {
+        return NextResponse.json({ error: 'Use the profile editor to update personal details.' }, { status: 403 });
+      }
+      // Profile editing and student administration use separate, field-restricted endpoints.
+      filters.push({ column: 'id', operator: 'eq', value: authUser.id });
     }
 
     // ─────────────────────────────────────────────────────────────

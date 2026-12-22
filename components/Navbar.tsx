@@ -26,7 +26,7 @@ export default function Navbar() {
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
                 <BookOpen className="h-4 w-4" strokeWidth={2} />
               </span>
-              <span className="font-semibold tracking-tight inline">CHEM WITH DULA</span>
+              <span className="truncate font-semibold tracking-tight">CHEM WITH DULA</span>
             </button>
           </div>
 
@@ -34,7 +34,7 @@ export default function Navbar() {
             {user && profile && (
               <div className="flex items-center gap-2 rounded-full border border-border bg-muted/60 px-3 py-1.5">
                 <User className="h-3.5 w-3.5 text-muted-foreground" />
-                <span className="max-w-[140px] truncate text-sm font-medium">{profile.full_name}</span>
+                <span className="max-w-[90px] truncate text-sm font-medium sm:max-w-[140px]">{profile.full_name}</span>
                 <span
                   className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
                     profile.role === 'teacher'

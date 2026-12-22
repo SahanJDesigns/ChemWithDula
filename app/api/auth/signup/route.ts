@@ -5,7 +5,7 @@ import { hashPassword, signToken, AUTH_COOKIE_NAME } from '@/lib/auth-server';
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { email, password, full_name, role, phone = '' } = body;
+    const { email, password, full_name, role, phone = '', school = '' } = body;
 
     if (!email || !password || !full_name) {
       return NextResponse.json({ error: 'All fields are required.' }, { status: 400 });
@@ -13,6 +13,10 @@ export async function POST(req: Request) {
 
     if (password.length < 6) {
       return NextResponse.json({ error: 'Password must be at least 6 characters.' }, { status: 400 });
+    }
+
+    if (typeof school !== 'string' || school.trim().length > 200) {
+      return NextResponse.json({ error: 'School must be no more than 200 characters.' }, { status: 400 });
     }
 
     const cleanEmail = email.trim().toLowerCase();
@@ -35,9 +39,9 @@ export async function POST(req: Request) {
 
     // Insert profile
     const [newProfile] = await sql`
-      INSERT INTO profiles (id, full_name, role, phone)
-      VALUES (${newUser.id}, ${full_name.trim()}, ${cleanRole}, ${phone.trim()})
-      RETURNING id, full_name, role, phone, created_at;
+      INSERT INTO profiles (id, full_name, role, phone, school, is_student)
+      VALUES (${newUser.id}, ${full_name.trim()}, ${cleanRole}, ${phone.trim()}, ${school.trim()}, ${cleanRole === 'student'})
+      RETURNING *;
     `;
 
     // Sign session token

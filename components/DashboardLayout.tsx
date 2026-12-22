@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useSidebar } from '@/contexts/SidebarContext';
-import { BookOpen, LayoutGrid, ChartBar as BarChart3, LogOut, X } from 'lucide-react';
+import { BookOpen, LayoutGrid, ChartBar as BarChart3, LogOut, X, Users, UserRound, TrendingUp, ClipboardPenLine } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useEffect } from 'react';
 import Navbar from './Navbar';
@@ -51,10 +51,14 @@ export default function DashboardLayout({ children, role }: DashboardLayoutProps
           { label: 'Exams',   href: '/teacher/dashboard', icon: <LayoutGrid className="h-4 w-4" /> },
           { label: 'Create',  href: '/teacher/exams/new', icon: <BookOpen className="h-4 w-4" /> },
           { label: 'Results', href: '/teacher/results',   icon: <BarChart3 className="h-4 w-4" /> },
+          { label: 'Students', href: '/teacher/students', icon: <Users className="h-4 w-4" /> },
+          { label: 'Marks', href: '/teacher/marks', icon: <ClipboardPenLine className="h-4 w-4" /> },
         ]
       : [
           { label: 'Exams',   href: '/student/dashboard', icon: <BookOpen className="h-4 w-4" /> },
           { label: 'Results', href: '/student/results',   icon: <BarChart3 className="h-4 w-4" /> },
+          ...(profile?.is_student ? [{ label: 'Progress', href: '/student/progress', icon: <TrendingUp className="h-4 w-4" /> }] : []),
+          { label: 'Profile', href: '/student/profile', icon: <UserRound className="h-4 w-4" /> },
         ];
 
   return (

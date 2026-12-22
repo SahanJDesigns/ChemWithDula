@@ -154,12 +154,14 @@ export const neonClient = {
       full_name,
       role = 'student',
       phone = '',
+      school = '',
     }: {
       email: string;
       password: string;
       full_name?: string;
       role?: 'teacher' | 'student';
       phone?: string;
+      school?: string;
     }) => {
       try {
         const res = await fetch('/api/auth/signup', {
@@ -171,6 +173,7 @@ export const neonClient = {
             full_name: full_name || email.split('@')[0],
             role,
             phone,
+            school,
           }),
         });
         const json = await res.json();
