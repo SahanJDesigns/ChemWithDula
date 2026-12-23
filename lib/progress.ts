@@ -12,6 +12,7 @@ export function getReleasedResults(points: ProgressPoint[]) {
         ...getProgressValues(point, part),
         id: `${point.id}-${part}`,
         paper_id: point.id,
+        combined_maximum: point.part1_max + point.part2_max,
         part,
         title: point.title,
         label: `${point.title} · ${part === 'part1' ? 'Part I' : 'Part II'}`,

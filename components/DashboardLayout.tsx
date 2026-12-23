@@ -1,18 +1,26 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useSidebar } from '@/contexts/SidebarContext';
-import { BookOpen, LayoutGrid, ChartBar as BarChart3, LogOut, X, Users, UserRound, TrendingUp, ClipboardPenLine } from 'lucide-react';
+import { BookOpen, LayoutGrid, LogOut, X, Users, UserRound, TrendingUp, ClipboardPenLine } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useEffect } from 'react';
 import Navbar from './Navbar';
 
 interface NavItem {
   label: string;
-  href: string;
+  href?: string;
   icon: React.ReactNode;
   badge?: number;
+  children?: NavSubItem[];
+  childrenAlwaysVisible?: boolean;
+}
+
+interface NavSubItem {
+  label: string;
+  href: string;
+  view?: string;
 }
 
 interface DashboardLayoutProps {
@@ -22,6 +30,7 @@ interface DashboardLayoutProps {
 
 export default function DashboardLayout({ children, role }: DashboardLayoutProps) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const { user, profile, signOut } = useAuth();
   const router = useRouter();
   const { sidebarOpen, setSidebarOpen } = useSidebar();
@@ -48,16 +57,40 @@ export default function DashboardLayout({ children, role }: DashboardLayoutProps
   const navItems: NavItem[] =
     role === 'teacher'
       ? [
-          { label: 'Exams',   href: '/teacher/dashboard', icon: <LayoutGrid className="h-4 w-4" /> },
+          {
+            label: 'Online Exams',
+            icon: <LayoutGrid className="h-4 w-4" />,
+            childrenAlwaysVisible: true,
+            children: [
+              { label: 'Exams', href: '/teacher/dashboard' },
+              { label: 'Results', href: '/teacher/results' },
+            ],
+          },
           { label: 'Create',  href: '/teacher/exams/new', icon: <BookOpen className="h-4 w-4" /> },
-          { label: 'Results', href: '/teacher/results',   icon: <BarChart3 className="h-4 w-4" /> },
           { label: 'Students', href: '/teacher/students', icon: <Users className="h-4 w-4" /> },
           { label: 'Marks', href: '/teacher/marks', icon: <ClipboardPenLine className="h-4 w-4" /> },
         ]
       : [
-          { label: 'Exams',   href: '/student/dashboard', icon: <BookOpen className="h-4 w-4" /> },
-          { label: 'Results', href: '/student/results',   icon: <BarChart3 className="h-4 w-4" /> },
-          ...(profile?.is_student ? [{ label: 'Progress', href: '/student/progress', icon: <TrendingUp className="h-4 w-4" /> }] : []),
+          {
+            label: 'Online Exams',
+            icon: <BookOpen className="h-4 w-4" />,
+            childrenAlwaysVisible: true,
+            children: [
+              { label: 'Exams', href: '/student/dashboard' },
+              { label: 'Results', href: '/student/results' },
+            ],
+          },
+          ...(profile?.is_student ? [{
+            label: 'Class Progress',
+            href: '/student/progress?view=overall',
+            icon: <TrendingUp className="h-4 w-4" />,
+            children: [
+              { label: 'Overall', href: '/student/progress?view=overall', view: 'overall' },
+              { label: 'Part I', href: '/student/progress?view=part1', view: 'part1' },
+              { label: 'Part II', href: '/student/progress?view=part2', view: 'part2' },
+              { label: 'Top Performers', href: '/student/progress?view=top-performers', view: 'top-performers' },
+            ],
+          }] : []),
           { label: 'Profile', href: '/student/profile', icon: <UserRound className="h-4 w-4" /> },
         ];
 
@@ -99,25 +132,27 @@ export default function DashboardLayout({ children, role }: DashboardLayoutProps
             </div>
 
             {navItems.map((item) => {
-              const isActive =
-                pathname === item.href || pathname.startsWith(item.href + '/');
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={handleNavClick}
-                  className={`flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
-                    isActive
-                      ? 'bg-primary/10 text-primary shadow-sm'
-                      : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                  }`}
-                >
+              const itemPath = item.href?.split('?')[0];
+              const childPathIsActive = (href: string) => {
+                const childPath = href.split('?')[0];
+                return pathname === childPath || pathname.startsWith(childPath + '/');
+              };
+              const isActive = itemPath
+                ? pathname === itemPath || pathname.startsWith(itemPath + '/')
+                : item.children?.some(child => childPathIsActive(child.href)) || false;
+              const selectedView = searchParams.get('view') || 'overall';
+              const showChildren = Boolean(item.children && (
+                item.childrenAlwaysVisible || (itemPath && pathname === itemPath)
+              ));
+              const itemClassName = `flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                isActive
+                  ? 'bg-primary/10 text-primary shadow-sm'
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+              }`;
+              const itemLabel = (
+                <>
                   <div className="flex items-center gap-3">
-                    <span
-                      className={`flex h-5 w-5 items-center justify-center ${
-                        isActive ? 'text-primary' : 'text-muted-foreground'
-                      }`}
-                    >
+                    <span className={`flex h-5 w-5 items-center justify-center ${isActive ? 'text-primary' : 'text-muted-foreground'}`}>
                       {item.icon}
                     </span>
                     {item.label}
@@ -127,7 +162,44 @@ export default function DashboardLayout({ children, role }: DashboardLayoutProps
                       {item.badge}
                     </span>
                   )}
-                </Link>
+                </>
+              );
+              return (
+                <div key={item.href || item.label}>
+                  {item.href ? (
+                    <Link href={item.href} onClick={handleNavClick} aria-current={isActive ? 'page' : undefined} className={itemClassName}>
+                      {itemLabel}
+                    </Link>
+                  ) : (
+                    <div aria-current={isActive ? 'page' : undefined} className={itemClassName}>
+                      {itemLabel}
+                    </div>
+                  )}
+                  {showChildren && item.children && (
+                    <div className="ml-5 mt-1 space-y-0.5 border-l border-border pl-3">
+                      {item.children.map((child) => {
+                        const childActive = child.view
+                          ? pathname === '/student/progress' && selectedView === child.view
+                          : childPathIsActive(child.href);
+                        return (
+                          <Link
+                            key={child.view || child.href}
+                            href={child.href}
+                            onClick={handleNavClick}
+                            aria-current={childActive ? 'page' : undefined}
+                            className={`block rounded-md px-3 py-2 text-sm transition-colors ${
+                              childActive
+                                ? 'bg-primary/10 font-medium text-primary'
+                                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                            }`}
+                          >
+                            {child.label}
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               );
             })}
 

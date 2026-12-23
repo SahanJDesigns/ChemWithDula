@@ -15,8 +15,8 @@ export async function GET(req: Request) {
     const params = new URL(req.url).searchParams;
     const paperId = params.get('paper_id');
     const part = params.get('part');
-    if (!isUuid(paperId) || (part !== 'part1' && part !== 'part2')) {
-      return NextResponse.json({ error: 'Select a paper and an individual part.' }, { status: 400 });
+    if (!isUuid(paperId) || (part !== 'overall' && part !== 'part1' && part !== 'part2')) {
+      return NextResponse.json({ error: 'Select a paper and part.' }, { status: 400 });
     }
     const [paper] = await sql`
       SELECT id FROM progress_papers WHERE id = ${paperId}
@@ -26,7 +26,11 @@ export async function GET(req: Request) {
     const performers = await sql`
       WITH scores AS (
         SELECT p.id AS student_id, p.full_name, p.school, p.avatar_url,
-          (CASE WHEN ${part} = 'part1' THEN m.part1_score ELSE m.part2_score END)::float8 AS score
+          (CASE
+            WHEN ${part} = 'part1' THEN m.part1_score
+            WHEN ${part} = 'part2' THEN m.part2_score
+            ELSE m.part1_score + m.part2_score
+          END)::float8 AS score
         FROM paper_marks m JOIN profiles p ON p.id = m.student_id
         WHERE m.paper_id = ${paper.id} AND p.role = 'student' AND p.is_student = true
       ), ranked AS (
