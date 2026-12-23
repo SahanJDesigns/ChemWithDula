@@ -7,7 +7,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { BookOpen, Users, Eye, EyeOff, Clock, ChartBar } from 'lucide-react';
+import { FlaskConical, Users, Eye, EyeOff, Clock, ChartBar } from 'lucide-react';
 
 function AuthForm() {
   const router = useRouter();
@@ -108,9 +108,9 @@ function AuthForm() {
         {/* Top branding */}
         <div className="relative z-10 flex items-center gap-2">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary-foreground/15">
-            <BookOpen className="h-5 w-5" />
+            <FlaskConical className="h-5 w-5" />
           </span>
-          <span className="text-lg font-bold tracking-wide">CHEM WITH DULA</span>
+          <span className="text-lg font-bold tracking-wide">CHEM WITH JAYAMAHA</span>
         </div>
 
         {/* ── Chemist Avatar ── */}
@@ -123,7 +123,7 @@ function AuthForm() {
         </div>
 
         <p className="relative z-10 text-xs text-primary-foreground/60">
-          &copy; {new Date().getFullYear()} CHEM WITH DULA
+          &copy; {new Date().getFullYear()} CHEM WITH JAYAMAHA
         </p>
       </div>
 

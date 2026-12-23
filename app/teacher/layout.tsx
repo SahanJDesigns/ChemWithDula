@@ -2,8 +2,10 @@ import type { Metadata } from 'next';
 import DashboardLayout from '@/components/DashboardLayout';
 
 export const metadata: Metadata = {
-  title: 'CHEM WITH DULA',
-  description: 'Timed MCQ exams with instant grading.',
+  robots: {
+    index: false,
+    follow: false,
+  },
 };
 
 export default function TeacherLayout({ children }: { children: React.ReactNode }) {

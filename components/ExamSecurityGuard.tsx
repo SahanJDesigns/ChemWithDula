@@ -37,7 +37,7 @@ export default function ExamSecurityGuard({
     try {
       if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(
-          '⚠️ Chem with Dula: Screenshots and copying exam materials are strictly prohibited.'
+          '⚠️ CHEM WITH JAYAMAHA: Screenshots and copying exam materials are strictly prohibited.'
         ).catch(() => {});
       }
     } catch (e) {}
@@ -138,7 +138,7 @@ export default function ExamSecurityGuard({
       if (e.clipboardData) {
         e.clipboardData.setData(
           'text/plain',
-          '⚠️ Chem with Dula: Screenshots and copying exam materials are strictly prohibited.'
+          '⚠️ CHEM WITH JAYAMAHA: Screenshots and copying exam materials are strictly prohibited.'
         );
       }
       showWarning('Copying content is disabled.');
@@ -184,7 +184,7 @@ export default function ExamSecurityGuard({
 
   // Construct dynamic forensic watermark SVG
   const watermarkText = `${studentName} • ${studentEmail || 'Protected'}`;
-  const watermarkSub = `Chem with Dula • Confidential Exam`;
+  const watermarkSub = `CHEM WITH JAYAMAHA • Confidential Exam`;
   const watermarkSvg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="340" height="200">
       <text x="20" y="70" fill="rgba(148, 163, 184, 0.14)" font-size="12" font-weight="bold" font-family="system-ui, -apple-system, sans-serif" transform="rotate(-22 20,70)">

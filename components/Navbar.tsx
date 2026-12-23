@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSidebar } from '@/contexts/SidebarContext';
-import { BookOpen, LogOut, User, LayoutDashboard, Menu } from 'lucide-react';
+import { FlaskConical, LogOut, User, LayoutDashboard, Menu } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 export default function Navbar() {
@@ -24,9 +24,9 @@ export default function Navbar() {
               className="flex min-w-0 items-center gap-2 rounded-lg pr-2 text-foreground transition-opacity hover:opacity-90"
             >
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
-                <BookOpen className="h-4 w-4" strokeWidth={2} />
+                <FlaskConical className="h-4 w-4" strokeWidth={2} />
               </span>
-              <span className="truncate font-semibold tracking-tight">CHEM WITH DULA</span>
+              <span className="truncate font-semibold tracking-tight">CHEM WITH JAYAMAHA</span>
             </button>
           </div>
 
