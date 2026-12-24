@@ -36,7 +36,7 @@ export async function GET(req: Request) {
       ), ranked AS (
         SELECT *, RANK() OVER (ORDER BY score DESC)::int AS rank FROM scores WHERE score IS NOT NULL
       )
-      SELECT * FROM ranked WHERE rank <= 10 ORDER BY rank, full_name, student_id
+      SELECT * FROM ranked WHERE rank <= 5 ORDER BY rank, full_name, student_id LIMIT 5
     `;
     return NextResponse.json({ performers });
   } catch (error) {
