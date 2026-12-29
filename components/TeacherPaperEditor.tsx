@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { ChangeEvent, useEffect, useState } from 'react';
+import { ChangeEvent, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -18,10 +18,8 @@ import PaperSetup, { paperPayload } from '@/components/PaperSetup';
 import PaperMarksPanel from '@/components/PaperMarksPanel';
 import Part2Submissions from '@/components/Part2Submissions';
 import PaperZipImport from '@/components/PaperZipImport';
+import PaperQuestionEditor from '@/components/PaperQuestionEditor';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { paperDeliveryLabel } from '@/lib/paper-parts';
 
@@ -59,11 +57,12 @@ export default function TeacherPaperEditor({ paperId }: { paperId: string }) {
     [editing, setEditing] = useState(false),
     [busy, setBusy] = useState(false),
     [saved, setSaved] = useState(''),
-    [quick, setQuick] = useState(''),
     [dirty, setDirty] = useState(false),
     [review, setReview] = useState<Review | null>(null);
-  const [keyCount, setKeyCount] = useState('50'),
-    [zipImport, setZipImport] = useState(false);
+  const [zipImport, setZipImport] = useState(false);
+  const savedQuestions = useRef<PaperQuestion[]>([]);
+  const hasOnlinePart2 =
+    paper !== null && paper.part2_max > 0 && paper.part2_delivery_mode === 'online';
   const hasOnlinePart1 = paper !== null && paper.part1_max > 0 && paper.delivery_mode === 'online';
   useEffect(() => {
     if (!ready) return;
@@ -77,12 +76,15 @@ export default function TeacherPaperEditor({ paperId }: { paperId: string }) {
       .then((result) => {
         setPaper(result.paper);
         setQuestions(result.questions);
+        savedQuestions.current = result.questions;
         setAttempts(result.attempts);
         setDirty(false);
         setTab((current) =>
           revision === 0 ||
           result.paper.part1_max === 0 ||
-          (current === 'questions' && result.paper.delivery_mode !== 'online')
+          (current === 'questions' && result.paper.delivery_mode !== 'online') ||
+          ((current === 'part2' || current === 'submissions') &&
+            (result.paper.part2_max === 0 || result.paper.part2_delivery_mode !== 'online'))
             ? 'marks'
             : current
         );
@@ -95,65 +97,50 @@ export default function TeacherPaperEditor({ paperId }: { paperId: string }) {
       });
     return () => controller.abort();
   }, [ready, paperId, revision]);
-  function updateQuestion(id: string, patch: Partial<PaperQuestion>) {
-    setQuestions((previous) => previous.map((q) => (q.id === id ? { ...q, ...patch } : q)));
-    setDirty(true);
-    setSaved('');
-  }
   async function saveQuestions() {
     setBusy(true);
     setError('');
     setSaved('');
     try {
-      await apiRequest(`/api/papers/${paperId}/questions`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          questions: questions.map((q) => ({
-            id: q.id,
-            question_text: q.question_text,
-            option_a: q.option_a,
-            option_b: q.option_b,
-            option_c: q.option_c,
-            option_d: q.option_d,
-            option_e: q.option_e,
-            correct_option: q.correct_option ?? null,
-          })),
-        }),
-      });
+      const result = await apiRequest<{ paper: Paper; questions: PaperQuestion[] }>(
+        `/api/papers/${paperId}/questions`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            replace_all: true,
+            expected_revision: paper?.questions_revision,
+            questions: questions.map((q) => ({
+              id: q.id,
+              question_text: q.question_text,
+              image_url: q.image_url,
+              option_a_image_url: q.option_a_image_url,
+              option_b_image_url: q.option_b_image_url,
+              option_c_image_url: q.option_c_image_url,
+              option_d_image_url: q.option_d_image_url,
+              option_e_image_url: q.option_e_image_url,
+              option_a: q.option_a,
+              option_b: q.option_b,
+              option_c: q.option_c,
+              option_d: q.option_d,
+              option_e: q.option_e,
+              correct_option: q.correct_option ?? null,
+            })),
+          }),
+        }
+      );
+      setPaper(result.paper);
+      setQuestions(result.questions);
+      savedQuestions.current = result.questions;
       setDirty(false);
-      setSaved('Questions saved. Submitted results have been recalculated where the key changed.');
+      setSaved(
+        'Questions saved. Answer-key changes recalculated affected attempts; earlier question content and order are retained.'
+      );
       setRevision((v) => v + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save questions.');
     } finally {
       setBusy(false);
     }
-  }
-  function applyQuick() {
-    const tokens = quick
-        .trim()
-        .toLowerCase()
-        .split(/[\s,;]+/)
-        .filter(Boolean),
-      mapped = tokens.map((token) => (/^[1-5]$/.test(token) ? letters[Number(token) - 1] : token));
-    if (
-      mapped.length !== questions.length ||
-      mapped.some((value) => !letters.includes(value as (typeof letters)[number]))
-    ) {
-      setError(
-        `Paste exactly ${questions.length} answers using 1–5 or a–e, separated by spaces or commas.`
-      );
-      return;
-    }
-    setQuestions((previous) =>
-      previous.map((q, index) => ({
-        ...q,
-        correct_option: mapped[index] as (typeof letters)[number],
-      }))
-    );
-    setDirty(true);
-    setSaved('');
-    setError('');
   }
   async function toggle() {
     if (!paper) return;
@@ -190,21 +177,6 @@ export default function TeacherPaperEditor({ paperId }: { paperId: string }) {
       setSaved('Part II question paper uploaded.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to upload PDF.');
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function initializeKey() {
-    setBusy(true);
-    setError('');
-    try {
-      await apiRequest(`/api/papers/${paperId}/questions`, {
-        method: 'POST',
-        body: JSON.stringify({ question_count: Number(keyCount) }),
-      });
-      setRevision((v) => v + 1);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to create the answer key.');
     } finally {
       setBusy(false);
     }
@@ -320,7 +292,8 @@ export default function TeacherPaperEditor({ paperId }: { paperId: string }) {
             >
               {[
                 ['marks', 'Student marks'],
-                ...(hasOnlinePart1 ? [['questions', 'Part I ']] : []),
+                ...(hasOnlinePart1 ? [['questions', 'Part I']] : []),
+                ...(hasOnlinePart2 ? [['part2', 'Part II']] : []),
                 ...(hasOnlinePart1 || attempts.length > 0
                   ? [['attempts', `Part I Attempts (${attempts.length})`]]
                   : []),
@@ -345,20 +318,93 @@ export default function TeacherPaperEditor({ paperId }: { paperId: string }) {
             {tab === 'submissions' &&
               paper.part2_max > 0 &&
               paper.part2_delivery_mode === 'online' && <Part2Submissions paperId={paper.id} />}
+            {tab === 'part2' && hasOnlinePart2 && (
+              <section className="space-y-5" aria-label="Part II question paper">
+                <header className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <h2 className="text-lg font-semibold">Part II question paper</h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Upload or replace the PDF students read before uploading their answers.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {paper.part2_pdf_url && (
+                      <Button asChild variant="outline">
+                        <a href={paper.part2_pdf_url} target="_blank" rel="noreferrer">
+                          View current PDF
+                        </a>
+                      </Button>
+                    )}
+                    <label
+                      className={`inline-flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm font-medium ${busy ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}
+                    >
+                      <Upload className="h-4 w-4" />
+                      {busy ? 'Uploading...' : paper.part2_pdf_url ? 'Replace PDF' : 'Upload PDF'}
+                      <input
+                        type="file"
+                        accept="application/pdf,.pdf"
+                        className="sr-only"
+                        aria-label="Part II question paper PDF"
+                        disabled={busy}
+                        onChange={uploadPart2}
+                      />
+                    </label>
+                  </div>
+                </header>
+                {paper.part2_pdf_url ? (
+                  <iframe
+                    key={paper.part2_pdf_url}
+                    src={paper.part2_pdf_url + '#toolbar=0'}
+                    title="Part II question paper preview"
+                    className="h-[65vh] w-full rounded-xl border bg-white"
+                  />
+                ) : (
+                  <div className="rounded-xl border border-dashed bg-card p-12 text-center text-sm text-muted-foreground">
+                    No question PDF uploaded yet. Choose Upload PDF to add it.
+                  </div>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  PDF files up to 25 MB. Existing student answer uploads are retained.
+                </p>
+              </section>
+            )}
             {tab === 'questions' && hasOnlinePart1 && (
               <section className="space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h2 className="text-lg font-semibold">Part I questions & answer key</h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Insert, remove, move, or replace questions. Earlier attempts keep their
+                      original questions; answer-key corrections recalculate their marks.
+                    </p>
+                    {attempts.length > 0 &&
+                      paper.question_maximum !== undefined &&
+                      paper.question_maximum !== paper.part1_max && (
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          Attempt scores use their original question totals. Class results are
+                          converted to this paper&apos;s {paper.part1_max}-mark scale.
+                        </p>
+                      )}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <Button
                       variant="outline"
-                      disabled={busy || dirty || attempts.length > 0}
+                      disabled={busy || dirty}
                       onClick={() => setZipImport(true)}
                     >
                       <FileArchive className="mr-2 h-4 w-4" />
                       Import MCQ ZIP
+                    </Button>
+                    <Button
+                      variant="outline"
+                      disabled={busy || !dirty}
+                      onClick={() => {
+                        setQuestions(savedQuestions.current);
+                        setDirty(false);
+                        setError('');
+                      }}
+                    >
+                      Discard changes
                     </Button>
                     <Button disabled={busy || !dirty} onClick={saveQuestions}>
                       <Save className="mr-2 h-4 w-4" />
@@ -366,89 +412,18 @@ export default function TeacherPaperEditor({ paperId }: { paperId: string }) {
                     </Button>
                   </div>
                 </div>
-                <div className="space-y-3">
-                  {questions.map((q, index) => (
-                    <details open key={q.id} className="rounded-xl border bg-card p-4">
-                      <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-sm font-semibold">
-                        <span>Question {index + 1}</span>
-                        <span className={q.correct_option ? 'text-emerald-700' : 'text-amber-700'}>
-                          {q.correct_option
-                            ? `Answer: (${letters.indexOf(q.correct_option) + 1})`
-                            : 'Answer key needed'}{' '}
-                          · {q.points} mark{q.points === 1 ? '' : 's'}
-                        </span>
-                      </summary>
-                      <div className="mt-4 space-y-4">
-                        <div className="space-y-2">
-                          <Label htmlFor={`question-${q.id}`}>Question text</Label>
-                          <Textarea
-                            id={`question-${q.id}`}
-                            value={q.question_text}
-                            onChange={(event) =>
-                              updateQuestion(q.id, { question_text: event.target.value })
-                            }
-                            disabled={busy}
-                          />
-                        </div>
-                        {q.image_url && (
-                          <img
-                            loading="lazy"
-                            src={q.image_url}
-                            alt={`Question ${index + 1}`}
-                            className="max-h-[70vh] max-w-full rounded-lg border object-contain"
-                          />
-                        )}
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          {letters.map((letter, option) => (
-                            <div key={letter} className="space-y-2">
-                              <Label htmlFor={`question-${q.id}-${letter}`}>
-                                Option ({option + 1})
-                              </Label>
-                              <Input
-                                id={`question-${q.id}-${letter}`}
-                                value={q[`option_${letter}`]}
-                                onChange={(event) =>
-                                  updateQuestion(q.id, { [`option_${letter}`]: event.target.value })
-                                }
-                                disabled={busy}
-                              />
-                              {q[`option_${letter}_image_url`] && (
-                                <img
-                                  loading="lazy"
-                                  src={q[`option_${letter}_image_url`] || ''}
-                                  alt={`Option ${option + 1}`}
-                                  className="max-h-40 rounded object-contain"
-                                />
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                        <div className="max-w-xs space-y-2">
-                          <Label htmlFor={`key-${q.id}`}>Correct answer</Label>
-                          <select
-                            id={`key-${q.id}`}
-                            value={q.correct_option || ''}
-                            onChange={(event) =>
-                              updateQuestion(q.id, {
-                                correct_option: (event.target.value ||
-                                  null) as PaperQuestion['correct_option'],
-                              })
-                            }
-                            className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                            disabled={busy}
-                          >
-                            <option value="">Not set</option>
-                            {letters.map((letter, i) => (
-                              <option key={letter} value={letter}>
-                                ({i + 1})
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-                    </details>
-                  ))}
-                </div>
+                <PaperQuestionEditor
+                  paperId={paper.id}
+                  questions={questions}
+                  busy={busy}
+                  onChange={(items) => {
+                    setQuestions(items);
+                    setDirty(true);
+                    setSaved('');
+                  }}
+                  onBusy={setBusy}
+                  onError={setError}
+                />
               </section>
             )}
             {tab === 'attempts' && (

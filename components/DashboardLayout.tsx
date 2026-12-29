@@ -3,7 +3,16 @@
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useSidebar } from '@/contexts/SidebarContext';
-import { BookOpen, LayoutGrid, LogOut, X, Users, UserRound, TrendingUp, ClipboardPenLine } from 'lucide-react';
+import {
+  BookOpen,
+  LayoutGrid,
+  LogOut,
+  X,
+  Users,
+  UserRound,
+  TrendingUp,
+  ClipboardPenLine,
+} from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useEffect, useState } from 'react';
 import { apiRequest } from '@/lib/api-client';
@@ -36,13 +45,15 @@ export default function DashboardLayout({ children, role }: DashboardLayoutProps
   const { user, profile, signOut } = useAuth();
   const router = useRouter();
   const { sidebarOpen, setSidebarOpen } = useSidebar();
-  const [studentGroups,setStudentGroups]=useState<StudentGroup[]>([]);
-  useEffect(()=>{
-    if (role!=='student'||!user) return;
-    const controller=new AbortController();
-    apiRequest<{groups:StudentGroup[]}>('/api/groups',{signal:controller.signal}).then(result=>setStudentGroups(result.groups)).catch(()=>setStudentGroups([]));
-    return ()=>controller.abort();
-  },[role,user]);
+  const [studentGroups, setStudentGroups] = useState<StudentGroup[]>([]);
+  useEffect(() => {
+    if (role !== 'student' || !user) return;
+    const controller = new AbortController();
+    apiRequest<{ groups: StudentGroup[] }>('/api/groups', { signal: controller.signal })
+      .then((result) => setStudentGroups(result.groups))
+      .catch(() => setStudentGroups([]));
+    return () => controller.abort();
+  }, [role, user]);
 
   const handleSignOut = async () => {
     setSidebarOpen(false);
@@ -70,26 +81,40 @@ export default function DashboardLayout({ children, role }: DashboardLayoutProps
             label: 'Papers & exams',
             icon: <LayoutGrid className="h-4 w-4" />,
             childrenAlwaysVisible: true,
-            children: [
-              { label: 'All papers', href: '/teacher/papers' },
-            ],
+            children: [{ label: 'All papers', href: '/teacher/papers' }],
           },
-          { label: 'Create paper',  href: '/teacher/papers?create=1', icon: <BookOpen className="h-4 w-4" /> },
+          {
+            label: 'Create paper',
+            href: '/teacher/papers?create=1',
+            icon: <BookOpen className="h-4 w-4" />,
+          },
           { label: 'Students', href: '/teacher/students', icon: <Users className="h-4 w-4" /> },
           { label: 'Groups', href: '/teacher/groups', icon: <Users className="h-4 w-4" /> },
         ]
       : [
-          {label:'Dashboard',href:'/student/dashboard',icon:<LayoutGrid className="h-4 w-4"/>},
-          {label:'My classes',href:'/student/classes',icon:<BookOpen className="h-4 w-4"/>},
-          ...studentGroups.map(group=>({
+          {
+            label: 'Dashboard',
+            href: '/student/dashboard',
+            icon: <LayoutGrid className="h-4 w-4" />,
+          },
+          { label: 'My classes', href: '/student/classes', icon: <BookOpen className="h-4 w-4" /> },
+          ...studentGroups.map((group) => ({
             label: group.name,
             href: `/student/groups/${group.id}?view=overall`,
             icon: <TrendingUp className="h-4 w-4" />,
             children: [
-              { label: 'Overall', href: `/student/groups/${group.id}?view=overall`, view: 'overall' },
+              {
+                label: 'Overall',
+                href: `/student/groups/${group.id}?view=overall`,
+                view: 'overall',
+              },
               { label: 'Part I', href: `/student/groups/${group.id}?view=part1`, view: 'part1' },
               { label: 'Part II', href: `/student/groups/${group.id}?view=part2`, view: 'part2' },
-              { label: 'Top Performers', href: `/student/groups/${group.id}?view=top-performers`, view: 'top-performers' },
+              {
+                label: 'Top Performers',
+                href: `/student/groups/${group.id}?view=top-performers`,
+                view: 'top-performers',
+              },
               { label: 'Exams', href: `/student/groups/${group.id}?view=exams`, view: 'exams' },
             ],
           })),
@@ -122,7 +147,9 @@ export default function DashboardLayout({ children, role }: DashboardLayoutProps
         >
           <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 py-4">
             <div className="flex items-center justify-between px-2 pb-4 mb-2 border-b border-border md:hidden">
-              <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Navigation</span>
+              <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                Navigation
+              </span>
               <button
                 type="button"
                 onClick={() => setSidebarOpen(false)}
@@ -139,14 +166,17 @@ export default function DashboardLayout({ children, role }: DashboardLayoutProps
                 const childPath = href.split('?')[0];
                 return pathname === childPath || pathname.startsWith(childPath + '/');
               };
-              const queryMatches=!item.href?.includes('create=1')||searchParams.get('create')==='1';
+              const queryMatches =
+                !item.href?.includes('create=1') || searchParams.get('create') === '1';
               const isActive = itemPath
-                ? queryMatches&&(pathname === itemPath || pathname.startsWith(itemPath + '/'))
-                : item.children?.some(child => childPathIsActive(child.href)) || false;
+                ? queryMatches && (pathname === itemPath || pathname.startsWith(itemPath + '/'))
+                : item.children?.some((child) => childPathIsActive(child.href)) || false;
               const selectedView = searchParams.get('view') || 'overall';
-              const showChildren = Boolean(item.children && (
-                item.childrenAlwaysVisible || (itemPath && (pathname === itemPath || pathname.startsWith(itemPath+'/')))
-              ));
+              const showChildren = Boolean(
+                item.children &&
+                  (item.childrenAlwaysVisible ||
+                    (itemPath && (pathname === itemPath || pathname.startsWith(itemPath + '/'))))
+              );
               const itemClassName = `flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
                 isActive
                   ? 'bg-primary/10 text-primary shadow-sm'
@@ -155,7 +185,9 @@ export default function DashboardLayout({ children, role }: DashboardLayoutProps
               const itemLabel = (
                 <>
                   <div className="flex items-center gap-3">
-                    <span className={`flex h-5 w-5 items-center justify-center ${isActive ? 'text-primary' : 'text-muted-foreground'}`}>
+                    <span
+                      className={`flex h-5 w-5 items-center justify-center ${isActive ? 'text-primary' : 'text-muted-foreground'}`}
+                    >
                       {item.icon}
                     </span>
                     {item.label}
@@ -170,7 +202,12 @@ export default function DashboardLayout({ children, role }: DashboardLayoutProps
               return (
                 <div key={item.href || item.label}>
                   {item.href ? (
-                    <Link href={item.href} onClick={handleNavClick} aria-current={isActive ? 'page' : undefined} className={itemClassName}>
+                    <Link
+                      href={item.href}
+                      onClick={handleNavClick}
+                      aria-current={isActive ? 'page' : undefined}
+                      className={itemClassName}
+                    >
                       {itemLabel}
                     </Link>
                   ) : (

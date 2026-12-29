@@ -2,7 +2,6 @@
 -- Migration: 005_create_stored_files_table.sql
 -- Description: Store all images, option images, and exam PDFs directly in Neon Postgres
 -- ==============================================================================
-
 CREATE TABLE IF NOT EXISTS stored_files (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   file_name TEXT NOT NULL,
@@ -12,5 +11,4 @@ CREATE TABLE IF NOT EXISTS stored_files (
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS idx_stored_files_id ON stored_files(id);
-
+CREATE INDEX IF NOT EXISTS idx_stored_files_id ON stored_files (id);

@@ -45,6 +45,7 @@ export interface ProgressPaper {
 }
 
 export interface Paper extends ProgressPaper {
+  questions_revision: number;
   updated_at?: string;
   /** Part I delivery and availability. */
   delivery_mode: 'online' | 'physical';
@@ -61,7 +62,7 @@ export interface Paper extends ProgressPaper {
   is_published: boolean;
   pdf_url: string | null;
   option_count: number;
-  groups: Pick<StudentGroup,'id'|'name'>[];
+  groups: Pick<StudentGroup, 'id' | 'name'>[];
   question_count?: number;
   question_maximum?: number;
   attempt_count?: number;
@@ -75,21 +76,26 @@ export interface Paper extends ProgressPaper {
   total_points?: number | null;
 }
 
-export interface PaperQuestion extends Omit<Question,'correct_option'> {
-  correct_option?: 'a'|'b'|'c'|'d'|'e'|null;
-  option_a_image_url?: string|null;
-  option_b_image_url?: string|null;
-  option_c_image_url?: string|null;
-  option_d_image_url?: string|null;
-  option_e_image_url?: string|null;
+export interface PaperQuestion extends Omit<Question, 'correct_option'> {
+  is_archived?: boolean;
+  correct_option?: 'a' | 'b' | 'c' | 'd' | 'e' | null;
+  option_a_image_url?: string | null;
+  option_b_image_url?: string | null;
+  option_c_image_url?: string | null;
+  option_d_image_url?: string | null;
+  option_e_image_url?: string | null;
 }
 
 export interface OnlinePaperSession {
   paper: Paper;
-  attempt: ExamAttempt|null;
+  attempt: ExamAttempt | null;
   questions: PaperQuestion[];
-  answers: {question_id:string;selected_option:'a'|'b'|'c'|'d'|'e'|null;is_correct?:boolean|null}[];
-  deadline: string|null;
+  answers: {
+    question_id: string;
+    selected_option: 'a' | 'b' | 'c' | 'd' | 'e' | null;
+    is_correct?: boolean | null;
+  }[];
+  deadline: string | null;
 }
 
 export interface PaperMark {
@@ -104,6 +110,7 @@ export interface PaperMark {
 }
 
 export interface Part2Submission {
+  question_pdf_url?: string | null;
   id: string;
   student_id: string;
   file_id: string;
@@ -115,7 +122,7 @@ export interface Part2Submission {
 }
 
 export interface ProgressPoint extends ProgressPaper {
-  combined_score?: number|null;
+  combined_score?: number | null;
   combined_maximum?: number;
   teacher_name: string;
   part1_score: number | null;
@@ -179,6 +186,7 @@ export interface Question {
 }
 
 export interface ExamAttempt {
+  question_snapshot?: PaperQuestion[];
   id: string;
   exam_id: string;
   student_id: string;

@@ -1,0 +1,31 @@
+# Dependencies and generated output
+node_modules/
+.next/
+.next-dev/
+.git/
+.cache/
+.netlify/
+.vercel/
+.turbo/
+build/
+dist/
+out/
+coverage/
+next-env.d.ts
+*.tsbuildinfo
+
+# Private data, uploads, database exports, and visual artifacts
+database-backups/
+public/uploads/
+.env*
+.neon/
+*.drawio
+*.dump
+*.zip
+
+# Package managers maintain these files
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+bun.lock
+bun.lockb

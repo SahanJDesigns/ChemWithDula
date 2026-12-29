@@ -38,8 +38,14 @@ function AuthForm() {
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (!fullName.trim()) { setError('Name required.'); return; }
-    if (password.length < 6) { setError('Password: min 6 characters.'); return; }
+    if (!fullName.trim()) {
+      setError('Name required.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Password: min 6 characters.');
+      return;
+    }
     setLoading(true);
     try {
       const { data, error: signUpError } = await neon.auth.signUp({
@@ -85,25 +91,23 @@ function AuthForm() {
 
   return (
     <div className="flex min-h-[calc(100vh)] bg-muted/30">
-
       {/* ── LEFT PANEL ─────────────────────────────────────────────────── */}
       <div className="hidden w-1/2 flex-col justify-between bg-gradient-to-br from-primary to-neutral-50 p-10 text-primary-foreground lg:flex xl:p-14 relative overflow-hidden">
-
-    {/* Big CHEM watermark */}
-    <span
-      className="pointer-events-none select-none absolute flex items-center justify-center font-black tracking-tighter text-white leading-none"
-      style={{
-        fontSize: 'clamp(100px, 16vw, 190px)',
-        opacity: 0.4,
-        fontFamily: 'Georgia, serif',
-        zIndex: 0,
-        top: '25%',
-        left: 0,
-        right: 0,
-      }}
-    >
-      CHEM
-    </span>
+        {/* Big CHEM watermark */}
+        <span
+          className="pointer-events-none select-none absolute flex items-center justify-center font-black tracking-tighter text-white leading-none"
+          style={{
+            fontSize: 'clamp(100px, 16vw, 190px)',
+            opacity: 0.4,
+            fontFamily: 'Georgia, serif',
+            zIndex: 0,
+            top: '25%',
+            left: 0,
+            right: 0,
+          }}
+        >
+          CHEM
+        </span>
 
         {/* Top branding */}
         <div className="relative z-10 flex items-center gap-2">
@@ -130,14 +134,16 @@ function AuthForm() {
       {/* ── RIGHT PANEL (form) ──────────────────────────────────────────── */}
       <div className="flex flex-1 items-center justify-center p-6">
         <div className="w-full max-w-md">
-
           {/* Tab switcher */}
           <div className="mb-8 flex rounded-xl border border-border bg-muted/50 p-1">
             {(['signin', 'signup'] as const).map((t) => (
               <button
                 key={t}
                 type="button"
-                onClick={() => { setTab(t); setError(''); }}
+                onClick={() => {
+                  setTab(t);
+                  setError('');
+                }}
                 className={`flex-1 rounded-lg py-2.5 text-sm font-semibold transition-colors ${
                   tab === t
                     ? 'bg-card text-foreground shadow-sm'
@@ -150,7 +156,6 @@ function AuthForm() {
           </div>
 
           <form onSubmit={tab === 'signin' ? handleSignIn : handleSignUp} className="space-y-4">
-
             {tab === 'signup' && (
               <div>
                 <Label htmlFor="fullName">Name</Label>
@@ -184,8 +189,14 @@ function AuthForm() {
             {tab === 'signup' && role === 'student' && (
               <div>
                 <Label htmlFor="school">School</Label>
-                <Input id="school" value={school} onChange={(e) => setSchool(e.target.value)}
-                  placeholder="School name" maxLength={200} className="mt-1.5" />
+                <Input
+                  id="school"
+                  value={school}
+                  onChange={(e) => setSchool(e.target.value)}
+                  placeholder="School name"
+                  maxLength={200}
+                  className="mt-1.5"
+                />
               </div>
             )}
 
@@ -231,7 +242,11 @@ function AuthForm() {
               </div>
             )}
 
-            <Button type="submit" disabled={loading} className="h-11 w-full text-base font-semibold">
+            <Button
+              type="submit"
+              disabled={loading}
+              className="h-11 w-full text-base font-semibold"
+            >
               {loading ? (
                 <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary-foreground border-t-transparent" />
               ) : tab === 'signin' ? (
@@ -246,7 +261,10 @@ function AuthForm() {
             {tab === 'signin' ? 'No account? ' : 'Have an account? '}
             <button
               type="button"
-              onClick={() => { setTab(tab === 'signin' ? 'signup' : 'signin'); setError(''); }}
+              onClick={() => {
+                setTab(tab === 'signin' ? 'signup' : 'signin');
+                setError('');
+              }}
               className="font-semibold text-primary hover:underline"
             >
               {tab === 'signin' ? 'Register' : 'Sign in'}

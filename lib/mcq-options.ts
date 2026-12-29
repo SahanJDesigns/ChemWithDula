@@ -1,6 +1,12 @@
 /** Five-option MCQ: DB columns option_a … option_e, letters a–e. */
 
-export const MCQ_OPTION_KEYS = ['option_a', 'option_b', 'option_c', 'option_d', 'option_e'] as const;
+export const MCQ_OPTION_KEYS = [
+  'option_a',
+  'option_b',
+  'option_c',
+  'option_d',
+  'option_e',
+] as const;
 export type McqOptionKey = (typeof MCQ_OPTION_KEYS)[number];
 
 export const MCQ_OPTION_IMAGE_KEYS = [
@@ -66,4 +72,3 @@ export function getOptionImageUrl(question: any, letter: McqOptionLetter): strin
   }
   return null;
 }
-

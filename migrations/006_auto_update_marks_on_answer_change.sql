@@ -3,9 +3,7 @@
 -- Description: Automatically update student answers (is_correct) and exam attempt marks
 --              (score & total_points) whenever a teacher updates question answers or points.
 -- ==============================================================================
-
-CREATE OR REPLACE FUNCTION sync_exam_grades_on_question_change()
-RETURNS TRIGGER AS $$
+CREATE OR REPLACE FUNCTION sync_exam_grades_on_question_change () RETURNS TRIGGER AS $$
 DECLARE
   target_exam_id UUID;
 BEGIN
@@ -91,34 +89,52 @@ $$ LANGUAGE plpgsql;
 
 -- Attach trigger to questions table
 DROP TRIGGER IF EXISTS trigger_sync_exam_grades_on_question_change ON questions;
+
 CREATE TRIGGER trigger_sync_exam_grades_on_question_change
-AFTER INSERT OR UPDATE OR DELETE ON questions
-FOR EACH ROW
-EXECUTE FUNCTION sync_exam_grades_on_question_change();
+AFTER INSERT OR UPDATE OR DELETE ON questions FOR EACH ROW
+EXECUTE FUNCTION sync_exam_grades_on_question_change ();
 
 -- Run one-time sync for any existing student answers & attempts across all exams
 UPDATE student_answers sa
-SET is_correct = (sa.selected_option IS NOT NULL AND sa.selected_option = q.correct_option)
-FROM questions q
-WHERE sa.question_id = q.id;
+SET
+  is_correct = (
+    sa.selected_option IS NOT NULL
+    AND sa.selected_option = q.correct_option
+  )
+FROM
+  questions q
+WHERE
+  sa.question_id = q.id;
 
 UPDATE exam_attempts ea
-SET 
+SET
   total_points = (
-    SELECT COALESCE(SUM(points), 0)::INT
-    FROM questions
-    WHERE exam_id = ea.exam_id
+    SELECT
+      COALESCE(SUM(points), 0)::INT
+    FROM
+      questions
+    WHERE
+      exam_id = ea.exam_id
   ),
   score = (
-    SELECT COALESCE(SUM(
-      CASE WHEN sa.selected_option = q.correct_option THEN q.points ELSE 0 END
-    ), 0)::INT
-    FROM questions q
-    LEFT JOIN student_answers sa 
-      ON sa.question_id = q.id 
+    SELECT
+      COALESCE(
+        SUM(
+          CASE
+            WHEN sa.selected_option = q.correct_option THEN q.points
+            ELSE 0
+          END
+        ),
+        0
+      )::INT
+    FROM
+      questions q
+      LEFT JOIN student_answers sa ON sa.question_id = q.id
       AND sa.attempt_id = ea.id
-    WHERE q.exam_id = ea.exam_id
+    WHERE
+      q.exam_id = ea.exam_id
   ),
-  is_graded = true
-WHERE ea.is_graded = true OR ea.submitted_at IS NOT NULL;
-
+  is_graded = TRUE
+WHERE
+  ea.is_graded = TRUE
+  OR ea.submitted_at IS NOT NULL;

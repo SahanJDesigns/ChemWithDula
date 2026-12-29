@@ -38,18 +38,20 @@ export async function saveFileToNeon({
   mimeType,
   buffer,
   isPrivate = false,
+  paperId = null,
 }: {
   fileName: string;
   mimeType?: string;
   buffer: Buffer;
   isPrivate?: boolean;
+  paperId?: string | null;
 }): Promise<{ id: string; url: string; fileName: string; mimeType: string }> {
   const resolvedMime = mimeType || getMimeTypeFromFilename(fileName);
   const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
 
   const rows = await sql`
-    INSERT INTO stored_files (file_name, mime_type, file_data, file_size, is_private)
-    VALUES (${safeName}, ${resolvedMime}, ${buffer}, ${buffer.length}, ${isPrivate})
+    INSERT INTO stored_files (file_name, mime_type, file_data, file_size, is_private, paper_id)
+    VALUES (${safeName}, ${resolvedMime}, ${buffer}, ${buffer.length}, ${isPrivate}, ${paperId})
     RETURNING id, file_name, mime_type;
   `;
 
@@ -84,9 +86,7 @@ export async function getFileFromNeon(
   if (!rows || rows.length === 0) return null;
 
   const file = rows[0];
-  const buffer = Buffer.isBuffer(file.file_data)
-    ? file.file_data
-    : Buffer.from(file.file_data);
+  const buffer = Buffer.isBuffer(file.file_data) ? file.file_data : Buffer.from(file.file_data);
 
   return {
     fileName: file.file_name,
@@ -95,4 +95,3 @@ export async function getFileFromNeon(
     size: buffer.length,
   };
 }
-

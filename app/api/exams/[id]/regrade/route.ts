@@ -1,1 +1,1 @@
-export {retiredExamApi as POST} from '@/lib/retired-exam-api';
+export { retiredExamApi as POST } from '@/lib/retired-exam-api';

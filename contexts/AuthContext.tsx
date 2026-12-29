@@ -26,16 +26,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const fetchProfile = async (userId: string) => {
-    const { data } = await neon
-      .from('users')
-      .select('*')
-      .eq('id', userId)
-      .maybeSingle();
+    const { data } = await neon.from('users').select('*').eq('id', userId).maybeSingle();
     setProfile(data);
   };
 
   const refreshProfile = async () => {
-    const { data: { session } } = await neon.auth.getSession();
+    const {
+      data: { session },
+    } = await neon.auth.getSession();
     setUser(session?.user ?? null);
     if (session?.user) await fetchProfile(session.user.id);
     else setProfile(null);
@@ -43,7 +41,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const init = async () => {
-      const { data: { session } } = await neon.auth.getSession();
+      const {
+        data: { session },
+      } = await neon.auth.getSession();
       setUser(session?.user ?? null);
       if (session?.user) {
         await fetchProfile(session.user.id);
@@ -53,7 +53,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     init();
 
-    const { data: { subscription } } = neon.auth.onAuthStateChange((event, session) => {
+    const {
+      data: { subscription },
+    } = neon.auth.onAuthStateChange((event, session) => {
       (async () => {
         setUser(session?.user ?? null);
         if (session?.user) {

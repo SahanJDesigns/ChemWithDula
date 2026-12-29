@@ -19,7 +19,10 @@ function loadEnv() {
       if (eqIdx > 0) {
         const key = trimmed.slice(0, eqIdx).trim();
         let val = trimmed.slice(eqIdx + 1).trim();
-        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        if (
+          (val.startsWith('"') && val.endsWith('"')) ||
+          (val.startsWith("'") && val.endsWith("'"))
+        ) {
           val = val.slice(1, -1);
         }
         if (!process.env[key]) {
@@ -36,7 +39,9 @@ const dbUrl = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
 
 if (!dbUrl) {
   console.error('❌ Error: DATABASE_URL or DATABASE_URL_UNPOOLED is not set.');
-  console.error('Please run "neon link" or ensure .env.local contains your Neon connection string.');
+  console.error(
+    'Please run "neon link" or ensure .env.local contains your Neon connection string.'
+  );
   process.exit(1);
 }
 

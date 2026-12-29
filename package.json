@@ -7,6 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
+    "format": "node scripts/format.mjs",
+    "format:check": "node scripts/format.mjs --check",
     "typecheck": "tsc --noEmit",
     "db:migrate": "node scripts/migrate.mjs",
     "test": "node --test scripts/test-papers.mjs scripts/test-user-merge.mjs",
@@ -83,6 +85,8 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.6.3"
+    "@electric-sql/pglite": "^0.6.3",
+    "prettier": "3.6.2",
+    "sql-formatter": "15.10.0"
   }
 }

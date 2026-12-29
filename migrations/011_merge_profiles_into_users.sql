@@ -1,8 +1,13 @@
 -- Store authentication and profile data in one users row. The profiles view
 -- keeps existing deployments working without duplicating any account data.
-ALTER TABLE public.users ADD COLUMN IF NOT EXISTS school TEXT NOT NULL DEFAULT '';
-ALTER TABLE public.users ADD COLUMN IF NOT EXISTS is_student BOOLEAN NOT NULL DEFAULT false;
-ALTER TABLE public.users ADD COLUMN IF NOT EXISTS avatar_url TEXT;
+ALTER TABLE public.users
+ADD COLUMN IF NOT EXISTS school TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE public.users
+ADD COLUMN IF NOT EXISTS is_student BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE public.users
+ADD COLUMN IF NOT EXISTS avatar_url TEXT;
 
 DO $$
 DECLARE
@@ -52,30 +57,45 @@ BEGIN
 END;
 $$;
 
-DROP FUNCTION IF EXISTS public.sync_user_to_profile();
-DROP FUNCTION IF EXISTS public.sync_profile_to_user();
+DROP FUNCTION IF EXISTS public.sync_user_to_profile ();
 
-CREATE INDEX IF NOT EXISTS idx_users_students ON public.users(full_name) WHERE role = 'student';
+DROP FUNCTION IF EXISTS public.sync_profile_to_user ();
 
-CREATE OR REPLACE FUNCTION public.set_user_updated_at() RETURNS TRIGGER AS $$
+CREATE INDEX IF NOT EXISTS idx_users_students ON public.users (full_name)
+WHERE
+  role = 'student';
+
+CREATE OR REPLACE FUNCTION public.set_user_updated_at () RETURNS TRIGGER AS $$
 BEGIN
   NEW.updated_at := now();
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
+
 DROP TRIGGER IF EXISTS trigger_user_updated_at ON public.users;
-CREATE TRIGGER trigger_user_updated_at BEFORE UPDATE ON public.users
-  FOR EACH ROW EXECUTE FUNCTION public.set_user_updated_at();
+
+CREATE TRIGGER trigger_user_updated_at
+BEFORE UPDATE ON public.users FOR EACH ROW
+EXECUTE FUNCTION public.set_user_updated_at ();
 
 -- Safe, automatically updatable legacy projection. Passwords and emails are
 -- deliberately excluded, matching the former profiles table's public fields.
 CREATE OR REPLACE VIEW public.profiles AS
-  SELECT id, full_name, role, phone, created_at, school, is_student, avatar_url
-  FROM public.users;
+SELECT
+  id,
+  full_name,
+  role,
+  phone,
+  created_at,
+  school,
+  is_student,
+  avatar_url
+FROM
+  public.users;
 
 -- Older signup handlers insert users first, then profiles. Translate that
 -- second insert into an update of the already-created account, not a new row.
-CREATE OR REPLACE FUNCTION public.insert_legacy_profile() RETURNS TRIGGER AS $$
+CREATE OR REPLACE FUNCTION public.insert_legacy_profile () RETURNS TRIGGER AS $$
 BEGIN
   UPDATE public.users u SET
     full_name = COALESCE(NEW.full_name, u.full_name),
@@ -94,6 +114,9 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
+
 DROP TRIGGER IF EXISTS trigger_insert_legacy_profile ON public.profiles;
-CREATE TRIGGER trigger_insert_legacy_profile INSTEAD OF INSERT ON public.profiles
-  FOR EACH ROW EXECUTE FUNCTION public.insert_legacy_profile();
+
+CREATE TRIGGER trigger_insert_legacy_profile
+INSTEAD OF INSERT ON public.profiles FOR EACH ROW
+EXECUTE FUNCTION public.insert_legacy_profile ();

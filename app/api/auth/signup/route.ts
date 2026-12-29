@@ -12,11 +12,17 @@ export async function POST(req: Request) {
     }
 
     if (password.length < 6) {
-      return NextResponse.json({ error: 'Password must be at least 6 characters.' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'Password must be at least 6 characters.' },
+        { status: 400 }
+      );
     }
 
     if (typeof school !== 'string' || school.trim().length > 200) {
-      return NextResponse.json({ error: 'School must be no more than 200 characters.' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'School must be no more than 200 characters.' },
+        { status: 400 }
+      );
     }
 
     const cleanEmail = email.trim().toLowerCase();
@@ -25,7 +31,10 @@ export async function POST(req: Request) {
     // Check if user exists
     const existing = await sql`SELECT id FROM users WHERE email = ${cleanEmail} LIMIT 1;`;
     if (existing.length > 0) {
-      return NextResponse.json({ error: 'A user with this email already exists.' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'A user with this email already exists.' },
+        { status: 400 }
+      );
     }
 
     const passwordHash = await hashPassword(password);

@@ -8,7 +8,8 @@ export async function GET(req: Request) {
   try {
     const profile = await getCurrentProfile();
     if (!profile) return NextResponse.json({ error: 'Sign in to view students.' }, { status: 401 });
-    if (profile.role !== 'teacher') return NextResponse.json({ error: 'Teacher access required.' }, { status: 403 });
+    if (profile.role !== 'teacher')
+      return NextResponse.json({ error: 'Teacher access required.' }, { status: 403 });
     const searchParams = new URL(req.url).searchParams;
     const search = searchParams.get('q')?.trim().slice(0, 200) || '';
     const groupId = searchParams.get('group_id');

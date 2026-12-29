@@ -93,13 +93,25 @@ console.log(`Uploaded ${uploadedCount} new files into Neon.`);
 // 4. Update any database references across relevant tables
 // Check tables that might have /uploads/
 const tablesToCheck = [
-  { table: 'questions', cols: ['image_url', 'option_a_image_url', 'option_b_image_url', 'option_c_image_url', 'option_d_image_url', 'option_e_image_url'] },
-  { table: 'exams', cols: ['pdf_url'] }
+  {
+    table: 'questions',
+    cols: [
+      'image_url',
+      'option_a_image_url',
+      'option_b_image_url',
+      'option_c_image_url',
+      'option_d_image_url',
+      'option_e_image_url',
+    ],
+  },
+  { table: 'exams', cols: ['pdf_url'] },
 ];
 
 for (const { table, cols } of tablesToCheck) {
   for (const col of cols) {
-    const queryRes = await client.query(`SELECT id, ${col} FROM ${table} WHERE ${col} LIKE '%/uploads/%';`);
+    const queryRes = await client.query(
+      `SELECT id, ${col} FROM ${table} WHERE ${col} LIKE '%/uploads/%';`
+    );
     if (queryRes.rows.length > 0) {
       console.log(`Found ${queryRes.rows.length} rows in ${table}.${col} with /uploads/`);
       for (const row of queryRes.rows) {
@@ -134,7 +146,9 @@ for (const { table, cols } of tablesToCheck) {
 let remainingRefs = 0;
 for (const { table, cols } of tablesToCheck) {
   for (const col of cols) {
-    const checkRes = await client.query(`SELECT count(*) FROM ${table} WHERE ${col} LIKE '%/uploads/%';`);
+    const checkRes = await client.query(
+      `SELECT count(*) FROM ${table} WHERE ${col} LIKE '%/uploads/%';`
+    );
     const count = parseInt(checkRes.rows[0].count, 10);
     remainingRefs += count;
     if (count > 0) {
@@ -184,4 +198,3 @@ const finalStored = await client.query('SELECT count(*) FROM stored_files;');
 console.log(`Total files stored in Neon: ${finalStored.rows[0].count}`);
 
 await client.end();
-

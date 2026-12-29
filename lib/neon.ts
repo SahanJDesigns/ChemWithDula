@@ -129,7 +129,9 @@ class QueryBuilder<T = any[]> implements PromiseLike<{ data: T | null; error: an
   }
 
   then<TResult1 = { data: T | null; error: any }, TResult2 = never>(
-    onfulfilled?: ((value: { data: T | null; error: any }) => TResult1 | PromiseLike<TResult1>) | null,
+    onfulfilled?:
+      | ((value: { data: T | null; error: any }) => TResult1 | PromiseLike<TResult1>)
+      | null,
     onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | null
   ): Promise<TResult1 | TResult2> {
     return this.execute().then(onfulfilled, onrejected);
@@ -178,10 +180,16 @@ export const neonClient = {
         });
         const json = await res.json();
         if (!res.ok) {
-          return { data: { user: null, session: null }, error: new Error(json.error || 'Sign up failed') };
+          return {
+            data: { user: null, session: null },
+            error: new Error(json.error || 'Sign up failed'),
+          };
         }
         notifyAuthChange('SIGNED_IN', { user: json.user });
-        return { data: { user: json.user, session: { user: json.user }, profile: json.profile }, error: null };
+        return {
+          data: { user: json.user, session: { user: json.user }, profile: json.profile },
+          error: null,
+        };
       } catch (err) {
         return { data: { user: null, session: null }, error: err };
       }
@@ -196,7 +204,10 @@ export const neonClient = {
         });
         const json = await res.json();
         if (!res.ok) {
-          return { data: { user: null, session: null }, error: new Error(json.error || 'Sign in failed') };
+          return {
+            data: { user: null, session: null },
+            error: new Error(json.error || 'Sign in failed'),
+          };
         }
         notifyAuthChange('SIGNED_IN', { user: json.user });
         return { data: { user: json.user, session: { user: json.user } }, error: null };
@@ -266,9 +277,10 @@ export const neonClient = {
 
       getPublicUrl: (filename: string) => {
         // If already a URL or path, use it; otherwise prepend /uploads/
-        const publicUrl = filename.startsWith('/') || filename.startsWith('http')
-          ? filename
-          : `/uploads/${filename}`;
+        const publicUrl =
+          filename.startsWith('/') || filename.startsWith('http')
+            ? filename
+            : `/uploads/${filename}`;
         return { data: { publicUrl } };
       },
     }),

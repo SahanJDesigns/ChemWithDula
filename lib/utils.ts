@@ -13,12 +13,12 @@ const TIMEZONE = 'Asia/Colombo';
  */
 export function localTimeToUTC(localTimeString: string): string {
   if (!localTimeString) return '';
-  
+
   // Parse the datetime-local string
   const [date, time] = localTimeString.split('T');
   const [year, month, day] = date.split('-').map(Number);
   const [hours, minutes] = time.split(':').map(Number);
-  
+
   // Create a date in Asia/Colombo timezone
   // Use Intl to get the offset
   const formatter = new Intl.DateTimeFormat('en-US', {
@@ -31,22 +31,23 @@ export function localTimeToUTC(localTimeString: string): string {
     second: '2-digit',
     hour12: false,
   });
-  
+
   // Create a date object and adjust for timezone
   const utcDate = new Date(year, month - 1, day, hours, minutes, 0);
-  
+
   // Get the formatter parts
   const parts = formatter.formatToParts(utcDate);
-  const tzYear = parseInt(parts.find(p => p.type === 'year')?.value || year.toString());
-  const tzMonth = parseInt(parts.find(p => p.type === 'month')?.value || (month).toString());
-  const tzDay = parseInt(parts.find(p => p.type === 'day')?.value || day.toString());
-  const tzHours = parseInt(parts.find(p => p.type === 'hour')?.value || hours.toString());
-  const tzMinutes = parseInt(parts.find(p => p.type === 'minute')?.value || minutes.toString());
-  
+  const tzYear = parseInt(parts.find((p) => p.type === 'year')?.value || year.toString());
+  const tzMonth = parseInt(parts.find((p) => p.type === 'month')?.value || month.toString());
+  const tzDay = parseInt(parts.find((p) => p.type === 'day')?.value || day.toString());
+  const tzHours = parseInt(parts.find((p) => p.type === 'hour')?.value || hours.toString());
+  const tzMinutes = parseInt(parts.find((p) => p.type === 'minute')?.value || minutes.toString());
+
   // Calculate offset
-  const offset = new Date(year, month - 1, day, hours, minutes, 0).getTime() - 
-                 new Date(tzYear, tzMonth - 1, tzDay, tzHours, tzMinutes, 0).getTime();
-  
+  const offset =
+    new Date(year, month - 1, day, hours, minutes, 0).getTime() -
+    new Date(tzYear, tzMonth - 1, tzDay, tzHours, tzMinutes, 0).getTime();
+
   const utcTime = new Date(utcDate.getTime() - offset);
   return utcTime.toISOString();
 }
@@ -56,9 +57,9 @@ export function localTimeToUTC(localTimeString: string): string {
  */
 export function utcToLocalTime(utcString: string): string {
   if (!utcString) return '';
-  
+
   const utcDate = new Date(utcString);
-  
+
   const formatter = new Intl.DateTimeFormat('en-US', {
     timeZone: TIMEZONE,
     year: 'numeric',
@@ -69,14 +70,14 @@ export function utcToLocalTime(utcString: string): string {
     second: '2-digit',
     hour12: false,
   });
-  
+
   const parts = formatter.formatToParts(utcDate);
-  const year = parts.find(p => p.type === 'year')?.value;
-  const month = parts.find(p => p.type === 'month')?.value;
-  const day = parts.find(p => p.type === 'day')?.value;
-  const hour = parts.find(p => p.type === 'hour')?.value;
-  const minute = parts.find(p => p.type === 'minute')?.value;
-  
+  const year = parts.find((p) => p.type === 'year')?.value;
+  const month = parts.find((p) => p.type === 'month')?.value;
+  const day = parts.find((p) => p.type === 'day')?.value;
+  const hour = parts.find((p) => p.type === 'hour')?.value;
+  const minute = parts.find((p) => p.type === 'minute')?.value;
+
   return `${year}-${month}-${day}T${hour}:${minute}`;
 }
 
@@ -85,7 +86,7 @@ export function utcToLocalTime(utcString: string): string {
  */
 export function getCurrentTimeInTimezone(): string {
   const now = new Date();
-  
+
   const formatter = new Intl.DateTimeFormat('en-US', {
     timeZone: TIMEZONE,
     year: 'numeric',
@@ -95,13 +96,13 @@ export function getCurrentTimeInTimezone(): string {
     minute: '2-digit',
     hour12: false,
   });
-  
+
   const parts = formatter.formatToParts(now);
-  const year = parts.find(p => p.type === 'year')?.value;
-  const month = parts.find(p => p.type === 'month')?.value;
-  const day = parts.find(p => p.type === 'day')?.value;
-  const hour = parts.find(p => p.type === 'hour')?.value;
-  const minute = parts.find(p => p.type === 'minute')?.value;
-  
+  const year = parts.find((p) => p.type === 'year')?.value;
+  const month = parts.find((p) => p.type === 'month')?.value;
+  const day = parts.find((p) => p.type === 'day')?.value;
+  const hour = parts.find((p) => p.type === 'hour')?.value;
+  const minute = parts.find((p) => p.type === 'minute')?.value;
+
   return `${year}-${month}-${day}T${hour}:${minute}`;
 }
