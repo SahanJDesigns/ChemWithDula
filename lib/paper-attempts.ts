@@ -1,7 +1,8 @@
 import { sql } from '@/lib/db';
-import { accessiblePaper, PaperError } from '@/lib/papers-server';
+import { accessiblePaper, PaperError, studentPaperView } from '@/lib/papers-server';
 import { isUuid } from '@/lib/progress';
 import { ExamAttempt } from '@/lib/types';
+import { partAvailability } from '@/lib/paper-parts';
 
 export function attemptDeadline(paper: { duration_minutes: number; end_time: string | null }, attempt: { started_at: string }) {
   return Math.min(Date.parse(attempt.started_at)+paper.duration_minutes*60000,paper.end_time ? Date.parse(paper.end_time) : Infinity);
@@ -28,12 +29,14 @@ export async function submitPaperAttempt(paperId: string, studentId: string) {
 export async function onlinePaperSession(groupId: string, paperId: string, user: {id:string;role:string}, start = false) {
   const paper = await accessiblePaper(groupId,paperId,user);
   if (user.role !== 'student') throw new PaperError('Online attempts are for student accounts.',403);
-  if (paper.delivery_mode !== 'online') throw new PaperError('Physical exams are marked by your teacher.',400);
+  if (paper.part1_max === 0) throw new PaperError('This paper does not include Part I.');
   let [attempt] = await sql`SELECT * FROM exam_attempts WHERE exam_id=${paperId} AND student_id=${user.id}` as unknown as ExamAttempt[];
+  if (paper.delivery_mode !== 'online'&&!attempt) throw new PaperError('This Part I is taken physically.',400);
   const now = Date.now();
   if (start && !attempt) {
-    if (paper.start_time && Date.parse(paper.start_time)>now) throw new PaperError('This exam has not opened yet.',409);
-    if (paper.end_time && Date.parse(paper.end_time)<=now) throw new PaperError('This exam is closed.',409);
+    const availability = partAvailability(paper,1,now);
+    if (availability === 'scheduled') throw new PaperError('Part I has not opened yet.',409);
+    if (availability === 'closed') throw new PaperError('Part I is closed.',409);
     const [key] = await sql`SELECT count(*)::int AS total,count(correct_option)::int AS keyed FROM questions WHERE exam_id=${paperId}`;
     if (!key.total || key.total !== key.keyed) throw new PaperError('The teacher has not completed the answer key.',409);
     await sql`INSERT INTO exam_attempts (exam_id,student_id) VALUES (${paperId},${user.id}) ON CONFLICT (exam_id,student_id) DO NOTHING`;
@@ -47,11 +50,12 @@ export async function onlinePaperSession(groupId: string, paperId: string, user:
     FROM questions WHERE exam_id=$1 ORDER BY order_index,id`,[paperId]) : [];
   const answers = attempt ? await sql(`SELECT question_id,selected_option${review ? ',is_correct' : ''}
     FROM student_answers WHERE attempt_id=$1`,[attempt.id]) : [];
-  return { paper:{...paper,pdf_url:attempt?paper.pdf_url:null},attempt: attempt || null,questions,answers,deadline: attempt ? new Date(attemptDeadline(paper,attempt)).toISOString() : null };
+  return { paper:{...studentPaperView(paper),pdf_url:attempt?paper.pdf_url:null},attempt: attempt || null,questions,answers,deadline: attempt ? new Date(attemptDeadline(paper,attempt)).toISOString() : null };
 }
 export async function savePaperAnswers(groupId: string, paperId: string, user: {id:string;role:string}, values: unknown) {
   const paper = await accessiblePaper(groupId,paperId,user);
-  if (user.role !== 'student' || paper.delivery_mode !== 'online') throw new PaperError('Only students can answer online papers.',403);
+  if (user.role !== 'student') throw new PaperError('Only students can answer online papers.',403);
+  if (paper.part1_max === 0) throw new PaperError('This paper does not include Part I.');
   if (!Array.isArray(values) || !values.length || values.length>200) throw new PaperError('Send 1–200 answers.');
   const answers = new Map<string,string|null>();
   for (const value of values) {

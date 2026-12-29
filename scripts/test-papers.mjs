@@ -77,7 +77,7 @@ test('rebuilt group paper workspaces preserve and isolate online and physical re
   const [physical]=await sql`INSERT INTO progress_papers (teacher_id,title,paper_date,part1_max,part2_max) VALUES (${teacher.id},'Season 1 Paper 1','2026-12-18',50,50) RETURNING *`;
   await sql`INSERT INTO paper_marks (paper_id,student_id,part1_score) VALUES (${physical.id},${alice.id},20),(${physical.id},${bob.id},0)`;
   const counts={};for(const table of ['users','questions','exam_attempts','student_answers','paper_marks'])counts[table]=(await sql(`SELECT count(*)::int AS count FROM ${table}`))[0].count;
-  for(const name of ['013_unified_group_papers.sql','014_restore_paper_group_catalogue.sql'])await database.transaction(tx=>tx.exec(fs.readFileSync(path.join(root,'migrations',name),'utf8')));
+  for(const name of ['013_unified_group_papers.sql','014_restore_paper_group_catalogue.sql','015_independent_paper_parts.sql','016_preserve_part1_delivery_history.sql','017_optional_paper_parts.sql'])await database.transaction(tx=>tx.exec(fs.readFileSync(path.join(root,'migrations',name),'utf8')));
   const context=(group,paper)=>({id:group.id,paperId:paper.id});
   const session=(group,paper,method='GET',body)=>call('workspaces/[id]/papers/[paperId]/attempt',method,body,context(group,paper));
   const submit=(group,paper,body)=>call('workspaces/[id]/papers/[paperId]/submit','POST',body,context(group,paper));
@@ -173,6 +173,28 @@ test('rebuilt group paper workspaces preserve and isolate online and physical re
    assert.equal((await sql`SELECT count(*)::int AS count FROM paper_groups WHERE paper_id=${newOnline.id}`)[0].count,2);
    identity=alice;assert.equal((await session(groupA,newOnline)).status,404);
   });
+  await t.test('each paper part has independent delivery and time windows',async()=>{
+   identity=teacher;
+   for(const first of ['online','physical'])for(const second of ['online','physical']){
+    const body=payload(first,[groupA.id],{title:`Independent ${first}/${second}`,is_published:false,part2_max:50,
+     part2_delivery_mode:second,start_time:'2027-02-01T03:00:00Z',end_time:'2027-02-01T04:00:00Z',
+     part2_start_time:'2027-02-01T05:00:00Z',part2_end_time:'2027-02-01T07:00:00Z'});
+    const result=await call('papers','POST',body);assert.equal(result.status,200);
+    const configured=result.body.paper;
+    assert.equal(configured.delivery_mode,first);assert.equal(configured.part2_delivery_mode,second);
+    assert.equal(Date.parse(configured.start_time),Date.parse(body.start_time));
+    assert.equal(Date.parse(configured.part2_start_time),Date.parse(body.part2_start_time));
+    const invalid=await call('papers/[id]','PATCH',{...body,part2_end_time:body.part2_start_time},{id:configured.id});
+    assert.equal(invalid.status,400);assert.match(invalid.body.error,/Part II/);
+    await sql`DELETE FROM papers WHERE id=${configured.id}`;
+   }
+   const {partAvailability}=load('lib/paper-parts.ts');
+   const settings={delivery_mode:'physical',part2_delivery_mode:'online',part1_max:50,part2_max:50,
+    start_time:'2027-02-01T03:00:00Z',end_time:'2027-02-01T04:00:00Z',
+    part2_start_time:'2027-02-01T05:00:00Z',part2_end_time:'2027-02-01T07:00:00Z'};
+   const at=Date.parse('2027-02-01T06:00:00Z');
+   assert.equal(partAvailability(settings,1,at),'closed');assert.equal(partAvailability(settings,2,at),'open');
+  });
   await t.test('group comparisons and rankings are isolated, even for the same shared paper',async()=>{
    identity=teacher;
    for(const [student,score]of [[alice,10],[bob,20],[outsider,40]])assert.equal((await call('papers/[id]/marks','PUT',{student_id:student.id,part1_score:score,part2_score:null},{id:sharedPhysical.id})).status,200);
@@ -215,20 +237,32 @@ test('rebuilt group paper workspaces preserve and isolate online and physical re
    assert.equal((await session(groupA,newOnline,'PUT',{answers:[{question_id:onlineQuestions[1].id,selected_option:'c'}]})).status,409);
    const point=(await progress(groupA)).body.points.find(point=>point.id===newOnline.id);assert.equal(point.combined_score,1);
   });
-  await t.test('manual Part II results combine with automatic online Part I without overwriting it',async()=>{
-   identity=teacher;const config={...newOnline,part2_max:10,group_ids:[groupA.id,groupB.id]};
+  await t.test('Part I manual overrides can be cleared without changing original Part II marks',async()=>{
+   identity=teacher;const config={...newOnline,part2_max:100,group_ids:[groupA.id,groupB.id]};
    assert.equal((await call('papers/[id]','PATCH',config,{id:newOnline.id})).status,200);
-   assert.equal((await call('papers/[id]/marks','PUT',{student_id:alice.id,part1_score:2,part2_score:5},{id:newOnline.id})).status,200);
-   identity=alice;const point=(await progress(groupA)).body.points.find(point=>point.id===newOnline.id);
-   assert.equal(point.part1_score,1);assert.equal(point.part2_score,5);assert.equal(point.combined_score,6);assert.equal(point.combined_maximum,12);
+   const secondOnly=await call('papers/[id]/marks','PUT',{student_id:alice.id,part2_score:5},{id:newOnline.id});
+   assert.equal(secondOnly.status,200);assert.equal(secondOnly.body.part1_score,1);assert.equal(secondOnly.body.part2_score,5);
+   assert.equal((await sql`SELECT part1_score FROM paper_marks WHERE paper_id=${newOnline.id} AND student_id=${alice.id}`)[0].part1_score,null);
+   assert.equal((await call('papers/[id]/marks','PUT',{student_id:alice.id,part1_score:2},{id:newOnline.id})).status,200);
+   identity=alice;let point=(await progress(groupA)).body.points.find(point=>point.id===newOnline.id);
+   assert.equal(point.part1_score,2);assert.equal(point.part2_score,5);assert.equal(point.combined_score,7);
+   identity=teacher;
+   assert.equal((await call('papers/[id]/marks','PUT',{student_id:alice.id,part1_score:null},{id:newOnline.id})).status,200);
+   assert.equal((await call('papers/[id]/marks','PUT',{student_id:alice.id,part1_score:1,part2_score:101},{id:newOnline.id})).status,400);
+   identity=alice;point=(await progress(groupA)).body.points.find(point=>point.id===newOnline.id);
+   assert.equal(point.part1_score,1);assert.equal(point.part2_score,5);assert.equal(point.combined_score,6);assert.equal(point.combined_maximum,102);
    identity=teacher;assert.equal((await call('papers/[id]','DELETE',undefined,{id:newOnline.id})).status,409);
   });
   await t.test('physical marks validate ranges, retain zero, and clearing marks never deletes student accounts',async()=>{
    identity=teacher;
    assert.equal((await call('papers/[id]/marks','PUT',{student_id:alice.id,part1_score:51,part2_score:0},{id:physical.id})).status,400);
-   assert.equal((await call('papers/[id]/marks','PUT',{student_id:bob.id,part1_score:0,part2_score:30},{id:physical.id})).status,200);
+   assert.equal((await call('papers/[id]/marks','PUT',{student_id:bob.id,part1_score:0},{id:physical.id})).status,200);
+   await sql`UPDATE paper_marks SET part2_score=30 WHERE paper_id=${physical.id} AND student_id=${bob.id}`;
    identity=bob;const point=(await progress(paperClass)).body.points.find(point=>point.id===physical.id);assert.equal(point.combined_score,30);assert.equal(point.combined_maximum,100);
-   identity=teacher;assert.equal((await call('papers/[id]/marks','PUT',{student_id:bob.id,part1_score:null,part2_score:null},{id:physical.id})).status,200);
+   identity=teacher;assert.equal((await call('papers/[id]/marks','PUT',{student_id:bob.id,part1_score:null},{id:physical.id})).status,200);
+   assert.equal(Number((await sql`SELECT part2_score FROM paper_marks WHERE paper_id=${physical.id} AND student_id=${bob.id}`)[0].part2_score),30);
+   assert.equal((await call('papers/[id]/marks','PUT',{student_id:bob.id,part2_score:null},{id:physical.id})).status,200);
+   assert.equal((await sql`SELECT count(*)::int AS count FROM paper_marks WHERE paper_id=${physical.id} AND student_id=${bob.id}`)[0].count,0);
    assert.equal((await sql`SELECT count(*)::int AS count FROM users WHERE id=${bob.id}`)[0].count,1);
   });
   await t.test('mark entry identifies same-name accounts by email without exposing the roster to students',async()=>{
@@ -267,11 +301,207 @@ test('rebuilt group paper workspaces preserve and isolate online and physical re
    identity=null;assert.equal((await request()).status,401);identity=outsider;assert.equal((await request(fileId.toUpperCase())).status,403);
    identity=alice;const response=await request();assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'private, no-store');
   });
+  await t.test('physical Part I can store an answer key without changing its manually entered marks',async()=>{
+   identity=teacher;
+   assert.equal((await call('papers/[id]/questions','POST',{question_count:2},{id:physical.id})).status,200);
+   assert.equal((await call('papers/[id]/questions','POST',{question_count:2},{id:physical.id})).status,409);
+   const detail=(await call('papers/[id]','GET',undefined,{id:physical.id})).body;
+   assert.equal(detail.questions.length,2);
+   const keyed=detail.questions.map(question=>({...question,correct_option:'a'}));
+   assert.equal((await call('papers/[id]/questions','PUT',{questions:keyed},{id:physical.id})).status,200);
+   assert.equal(Number((await sql`SELECT part1_score FROM paper_marks WHERE paper_id=${physical.id} AND student_id=${alice.id}`)[0].part1_score),20);
+  });
+  await t.test('Part II PDFs upload independently, keep private versions, and enforce ownership and deadlines',async()=>{
+   identity=teacher;
+   const ago=minutes=>new Date(Date.now()-minutes*60000).toISOString(),later=minutes=>new Date(Date.now()+minutes*60000).toISOString();
+   const body=payload('physical',[groupA.id],{title:'Mixed upload paper',part2_max:50,part2_delivery_mode:'online',start_time:ago(180),end_time:ago(120),part2_start_time:ago(60),part2_end_time:later(60)});
+   const mixed=(await call('papers','POST',body)).body.paper;
+   const upload=(method='GET',form)=>call('workspaces/[id]/papers/[paperId]/part2',method,form,context(groupA,mixed));
+   const pdf=()=>{const form=new FormData();form.append('file',new Blob(['%PDF-1.4\nstudent answers'],{type:'application/pdf'}),'my answers.pdf');return form;};
+   identity=alice;
+   const bad=new FormData();bad.append('file',new Blob(['invalid'],{type:'application/pdf'}),'bad.pdf');
+   assert.equal((await upload('POST',bad)).status,400);
+   const first=await upload('POST',pdf());assert.equal(first.status,200);assert.ok(first.body.submission.file_id);
+   assert.equal((await upload('POST',pdf())).status,200);
+   assert.equal((await upload()).body.submissions.length,2);
+   assert.equal((await sql`SELECT count(*)::int AS count FROM exam_attempts WHERE exam_id=${mixed.id}`)[0].count,0);
+   const fileId=first.body.submission.file_id,getFile=load('app/api/files/[...slug]/route.ts').GET;
+   const readFile=()=>getFile(new Request('http://localhost/api/files/'+fileId+'/my_answers.pdf'),{params:{slug:[fileId.toUpperCase(),'my_answers.pdf']}});
+   assert.equal((await readFile()).status,200);
+   identity=bob;assert.equal((await readFile()).status,403);assert.equal((await upload()).body.submissions.length,0);
+   identity=null;assert.equal((await readFile()).status,401);
+   identity=otherTeacher;assert.equal((await readFile()).status,403);assert.equal((await call('papers/[id]/submissions','GET',undefined,{id:mixed.id})).status,404);
+   identity=teacher;assert.equal((await readFile()).status,200);
+   assert.equal((await call('papers/[id]/submissions','GET',undefined,{id:mixed.id})).body.submissions.length,2);
+   assert.equal((await call('papers/[id]','DELETE',undefined,{id:mixed.id})).status,409);
+   await sql`UPDATE papers SET part2_start_time=${ago(120)},part2_end_time=${ago(30)} WHERE id=${mixed.id}`;
+   const before=(await sql`SELECT count(*)::int AS count FROM stored_files`)[0].count;
+   identity=alice;assert.equal((await upload('POST',pdf())).status,409);assert.equal((await readFile()).status,200);
+   assert.equal((await sql`SELECT count(*)::int AS count FROM stored_files`)[0].count,before);
+   await sql`UPDATE papers SET part2_start_time=${later(30)},part2_end_time=${later(60)} WHERE id=${mixed.id}`;
+   assert.equal((await upload('POST',pdf())).status,409);
+   await sql`DELETE FROM student_group_members WHERE group_id=${groupA.id} AND student_id=${alice.id}`;
+   assert.equal((await upload()).status,404);assert.equal((await readFile()).status,403);
+   await sql`INSERT INTO student_group_members (group_id,student_id) VALUES (${groupA.id},${alice.id})`;
+  });
   await t.test('removing a membership revokes the group workspace and retains attempts and answers',async()=>{
    identity=teacher;await groupChange(outsider,[]);identity=outsider;
    assert.equal((await session(groupB,newOnline)).status,404);
    assert.equal((await call('workspaces/[id]','GET',undefined,{id:groupB.id})).status,404);
    assert.equal((await sql`SELECT count(*)::int AS count FROM exam_attempts WHERE exam_id=${newOnline.id} AND student_id=${alice.id}`)[0].count,1);
+  });
+  await t.test('Part I delivery edits keep submitted attempts, answer keys, scores and Part II settings',async()=>{
+   identity=teacher;const original=(await call('papers/[id]','GET',undefined,{id:newOnline.id})).body;
+   const attemptsBefore=await sql`SELECT * FROM exam_attempts WHERE exam_id=${newOnline.id} ORDER BY id`;
+   const answersBefore=await sql`SELECT s.* FROM student_answers s JOIN exam_attempts a ON a.id=s.attempt_id WHERE a.exam_id=${newOnline.id} ORDER BY s.id`;
+   const config={...original.paper,group_ids:[groupA.id,groupB.id],delivery_mode:'physical',is_published:true};
+   const switched=await call('papers/[id]','PATCH',config,{id:newOnline.id});assert.equal(switched.status,200);
+   assert.equal(switched.body.paper.delivery_mode,'physical');assert.equal(switched.body.paper.part2_delivery_mode,original.paper.part2_delivery_mode);
+   assert.deepEqual(await sql`SELECT * FROM exam_attempts WHERE exam_id=${newOnline.id} ORDER BY id`,attemptsBefore);
+   assert.deepEqual(await sql`SELECT s.* FROM student_answers s JOIN exam_attempts a ON a.id=s.attempt_id WHERE a.exam_id=${newOnline.id} ORDER BY s.id`,answersBefore);
+   const detail=(await call('papers/[id]','GET',undefined,{id:newOnline.id})).body;
+   assert.equal(detail.attempts.length,1);assert.equal(detail.questions.length,2);
+   assert.equal((await call('papers/[id]/questions','PUT',{questions:detail.questions.map((q,index)=>({...q,correct_option:index?q.correct_option:null}))},{id:newOnline.id})).status,400);
+   identity=alice;assert.equal((await session(groupA,newOnline)).status,200);
+   assert.equal((await progress(groupA)).body.points.find(point=>point.id===newOnline.id).part1_score,attemptsBefore[0].score);
+   identity=bob;assert.equal((await session(groupA,newOnline,'POST')).status,400);
+   identity=teacher;assert.equal((await call('papers/[id]','PATCH',{...config,delivery_mode:'online'},{id:newOnline.id})).status,200);
+  });
+  await t.test('a saved online attempt remains resumable when future Part I delivery becomes physical',async()=>{
+   identity=teacher;const body=payload('online',[groupA.id],{title:'Delivery change with active attempt'});
+   const fresh=(await call('papers','POST',body)).body.paper;
+   const detail=(await call('papers/[id]','GET',undefined,{id:fresh.id})).body;
+   const keyed=detail.questions.map(q=>({...q,correct_option:'a'}));
+   await call('papers/[id]/questions','PUT',{questions:keyed},{id:fresh.id});
+   await call('papers/[id]','PATCH',{...fresh,group_ids:[groupA.id],is_published:true},{id:fresh.id});
+   identity=alice;const begun=await session(groupA,fresh,'POST');assert.equal(begun.status,200);
+   identity=teacher;assert.equal((await call('papers/[id]','PATCH',{...fresh,group_ids:[groupA.id],delivery_mode:'physical',is_published:true},{id:fresh.id})).status,200);
+   identity=bob;assert.equal((await session(groupA,fresh,'POST')).status,400);
+   identity=alice;assert.equal((await session(groupA,fresh,'POST')).body.attempt.id,begun.body.attempt.id);
+   assert.equal((await session(groupA,fresh,'PUT',{answers:[{question_id:keyed[0].id,selected_option:'a'}]})).status,200);
+   const completed=await submit(groupA,fresh);assert.equal(completed.status,200);assert.equal(completed.body.attempt.score,1);
+   assert.equal((await progress(groupA)).body.points.find(point=>point.id===fresh.id).part1_score,1);
+  });
+  await t.test('physical Part I becomes online with its existing marks and independent Part II retained',async()=>{
+   identity=teacher;
+   const fresh=(await call('papers','POST',payload('physical',[groupA.id],{title:'Physical to online',part2_delivery_mode:'online',part2_start_time:'2027-04-01T04:00:00Z',part2_end_time:'2027-04-01T06:00:00Z'}))).body.paper;
+   await call('papers/[id]/marks','PUT',{student_id:alice.id,part1_score:17},{id:fresh.id});
+   const converted=await call('papers/[id]','PATCH',{...fresh,delivery_mode:'online',question_count:50,group_ids:[groupA.id],is_published:true},{id:fresh.id});
+   assert.equal(converted.status,200);assert.equal(converted.body.paper.delivery_mode,'online');assert.equal(converted.body.paper.is_published,false);
+   assert.equal(converted.body.paper.question_count,50);assert.equal(converted.body.paper.part1_max,50);
+   assert.equal(converted.body.paper.part2_delivery_mode,'online');assert.equal(converted.body.paper.part2_start_time,fresh.part2_start_time);
+   assert.equal(Number((await sql`SELECT part1_score FROM paper_marks WHERE paper_id=${fresh.id} AND student_id=${alice.id}`)[0].part1_score),17);
+   const restored=await call('papers/[id]','PATCH',{...converted.body.paper,group_ids:[groupA.id],delivery_mode:'physical',is_published:true},{id:fresh.id});
+   assert.equal(restored.status,200);assert.equal(restored.body.paper.question_count,50);
+  });
+  await t.test('paper setup cannot change either part maximum while Student marks can record both parts',async()=>{
+   identity=teacher;const detail=(await call('papers/[id]','GET',undefined,{id:physical.id})).body.paper;
+   const config={...detail,group_ids:detail.groups.map(group=>group.id)};
+   assert.equal((await call('papers/[id]','PATCH',{...config,part1_max:51},{id:physical.id})).status,400);
+   assert.equal((await call('papers/[id]','PATCH',{...config,part2_max:70},{id:physical.id})).status,400);
+   const fresh=(await call('papers','POST',payload('physical',[groupA.id],{title:'Teacher grades both parts'}))).body.paper;
+   let written=await call('papers/[id]/marks','PUT',{student_id:alice.id,part1_score:0,part2_score:60},{id:fresh.id});
+   assert.equal(written.status,200);assert.equal(written.body.part1_score,0);assert.equal(written.body.part2_score,60);
+   written=await call('papers/[id]/marks','PUT',{student_id:alice.id,part2_score:0},{id:fresh.id});
+   assert.equal(written.status,200);assert.equal(written.body.part1_score,0);assert.equal(written.body.part2_score,0);
+   identity=alice;let point=(await progress(groupA)).body.points.find(point=>point.id===fresh.id);
+   assert.equal(point.part2_score,0);assert.equal(point.combined_score,0);assert.equal(point.combined_maximum,150);
+   assert.equal((await call('papers/[id]/marks','PUT',{student_id:alice.id,part1_score:50,part2_score:100},{id:fresh.id})).status,403);
+   identity=teacher;assert.equal((await call('papers/[id]/marks','PUT',{student_id:outsider.id,part2_score:10},{id:fresh.id})).status,403);
+   assert.equal((await call('papers/[id]/marks','PUT',{student_id:alice.id,part2_score:101},{id:fresh.id})).status,400);
+   assert.equal((await call('papers/[id]/marks','PUT',{student_id:alice.id},{id:fresh.id})).status,400);
+   assert.equal((await call('papers/[id]/marks','PUT',{student_id:alice.id,part1_score:null},{id:fresh.id})).status,200);
+   const kept=(await call('papers/[id]/marks','GET',undefined,{id:fresh.id})).body.marks.find(mark=>mark.student_id===alice.id);
+   assert.equal(kept.part1_score,null);assert.equal(kept.part2_score,0);
+   assert.equal((await call('papers/[id]/marks','PUT',{student_id:alice.id,part2_score:null},{id:fresh.id})).status,200);
+   assert.equal((await sql`SELECT count(*)::int AS count FROM paper_marks WHERE paper_id=${fresh.id} AND student_id=${alice.id}`)[0].count,0);
+   identity=otherTeacher;assert.equal((await call('papers/[id]/marks','GET',undefined,{id:fresh.id})).status,404);
+  });
+  await t.test('mark roster includes every group member beyond 200 and students without any attempt or score',async()=>{
+   identity=teacher;const group=(await call('groups','POST',{name:'Full mark roster'})).body.group;
+   const fresh=(await call('papers','POST',payload('physical',[group.id],{title:'All group students'}))).body.paper;
+   await sql`INSERT INTO users (email,password_hash,full_name,role)
+     SELECT 'full-roster-'||n||'@test.local','test-hash','Roster student '||lpad(n::text,3,'0'),'student' FROM generate_series(1,205) n`;
+   await sql`INSERT INTO student_group_members (group_id,student_id) SELECT ${group.id}::uuid,id FROM users WHERE email LIKE 'full-roster-%@test.local'`;
+   const roster=await call('papers/[id]/marks','GET',undefined,{id:fresh.id});
+   assert.equal(roster.status,200);assert.equal(roster.body.marks.length,205);
+   assert.equal(new Set(roster.body.marks.map(mark=>mark.student_id)).size,205);
+   assert.ok(roster.body.marks.every(mark=>mark.part1_score===null&&mark.part2_score===null));
+   assert.equal(roster.body.marks[204].full_name,'Roster student 205');
+   assert.equal((await call('papers/[id]/marks','GET',undefined,{id:fresh.id},`?group_id=${group.id}`)).body.marks.length,205);
+   assert.equal((await call('papers/[id]/marks','GET',undefined,{id:fresh.id},`?group_id=${term.id}`)).status,404);
+   assert.equal((await call('papers/[id]/marks','GET',undefined,{id:fresh.id},'?q=Roster%20student%20205')).body.marks.length,1);
+   assert.equal((await call('papers/[id]/marks','GET',undefined,{id:sharedPhysical.id})).body.marks.length,2);
+  });
+  for (const mode of ['physical','online']) await t.test(`Part II-only ${mode} papers publish, accept teacher marks, and release correct class results`,async()=>{
+   identity=teacher;
+   const config=payload('online',[groupA.id,groupB.id],{title:`Part II only ${mode}`,part1_max:0,part2_max:100,part2_delivery_mode:mode,question_count:0});
+   const response=await call('papers','POST',config);assert.equal(response.status,200);
+   const paper=response.body.paper;
+   assert.equal(paper.part1_max,0);assert.equal(paper.is_published,true);assert.equal(paper.question_count,0);
+   assert.equal((await call('papers/[id]','PATCH',{...config,title:config.title+' edited'},{id:paper.id})).status,200);
+   assert.equal((await call('papers/[id]/questions','POST',{question_count:10},{id:paper.id})).status,400);
+   const roster=await call('papers/[id]/marks','GET',undefined,{id:paper.id});assert.equal(roster.body.marks.length,2);
+   assert.equal((await call('papers/[id]/marks','PUT',{student_id:alice.id,part1_score:0},{id:paper.id})).status,400);
+   assert.equal((await call('papers/[id]/marks','PUT',{student_id:alice.id,part2_score:70},{id:paper.id})).status,200);
+   assert.equal((await call('papers/[id]/marks','PUT',{student_id:bob.id,part2_score:0},{id:paper.id})).status,200);
+   await assert.rejects(async()=>sql`INSERT INTO paper_marks (paper_id,student_id,part1_score) VALUES (${paper.id},${alice.id},0)`);
+   await assert.rejects(async()=>sql`INSERT INTO exam_attempts (exam_id,student_id) VALUES (${paper.id},${alice.id})`);
+   identity=alice;
+   assert.equal((await session(groupA,paper)).status,400);assert.equal((await session(groupA,paper,'POST')).status,400);
+   assert.equal((await submit(groupA,paper)).status,400);
+   const workspace=await call('workspaces/[id]','GET',undefined,{id:groupA.id});
+   const listed=workspace.body.papers.find(item=>item.id===paper.id);assert.equal(listed.part1_max,0);assert.equal(listed.part2_score,70);
+   const point=(await progress(groupA)).body.points.find(item=>item.id===paper.id);
+   assert.equal(point.part1_score,null);assert.equal(point.part1_count,0);assert.equal(point.part1_released,false);
+   assert.equal(point.part2_count,2);assert.equal(point.part2_average,35);assert.equal(point.combined_score,70);assert.equal(point.combined_maximum,100);
+   const {getReleasedResults,percentage}=load('lib/progress.ts');
+   assert.deepEqual(getReleasedResults([point]).map(result=>result.part),['part2']);assert.equal(percentage(0,0),null);
+   const top=await call('workspaces/[id]/top-performers','GET',undefined,{id:groupA.id},`?paper_id=${paper.id}&part=overall`);
+   assert.equal(top.body.performers.length,2);assert.equal(top.body.performers[0].score,70);assert.equal(top.body.performers[1].score,0);
+   const result=(await call('student/dashboard')).body.progress.find(item=>item.id===paper.id);
+   assert.equal(result.maximum,100);assert.equal(result.complete,true);assert.equal(result.part_label,'Part II');
+   assert.equal((await call('papers/[id]/marks','PUT',{student_id:alice.id,part2_score:100},{id:paper.id})).status,403);
+   identity=teacher;assert.equal((await call('papers/[id]/marks','PUT',{student_id:alice.id,part2_score:null},{id:paper.id})).status,200);
+   assert.equal((await sql`SELECT count(*)::int AS count FROM paper_marks WHERE paper_id=${paper.id} AND student_id=${alice.id}`)[0].count,0);
+  });
+  await t.test('Part II-only online PDF submission never starts or requires Part I',async()=>{
+   identity=teacher;
+   const config=payload('physical',[groupA.id],{title:'Standalone Part II upload',part1_max:0,part2_max:100,part2_delivery_mode:'online',part2_start_time:new Date(Date.now()-60000).toISOString(),part2_end_time:new Date(Date.now()+60000).toISOString()});
+   const paper=(await call('papers','POST',config)).body.paper;
+   const pdf=()=>{const form=new FormData();form.append('file',new Blob(['%PDF-1.4\nstandalone answer'],{type:'application/pdf'}),'part-ii.pdf');return form;};
+   assert.equal((await call('papers/[id]/file','POST',pdf(),{id:paper.id})).status,400);
+   assert.equal((await call('papers/[id]/file','POST',pdf(),{id:paper.id},'?part=2')).status,200);
+   identity=alice;
+   const upload=()=>call('workspaces/[id]/papers/[paperId]/part2','POST',pdf(),context(groupA,paper));
+   assert.equal((await upload()).status,200);
+   assert.equal((await sql`SELECT count(*)::int AS count FROM exam_attempts WHERE exam_id=${paper.id}`)[0].count,0);
+   assert.equal((await sql`SELECT count(*)::int AS count FROM questions WHERE exam_id=${paper.id}`)[0].count,0);
+   assert.equal((await call('workspaces/[id]/papers/[paperId]/part2','GET',undefined,context(groupA,paper))).body.availability,'open');
+   identity=outsider;assert.equal((await upload()).status,404);
+   await sql`UPDATE papers SET part2_start_time=now()-interval '2 hours',part2_end_time=now()-interval '1 hour' WHERE id=${paper.id}`;
+   identity=alice;assert.equal((await upload()).status,409);
+   identity=teacher;assert.equal((await call('papers/[id]/marks','PUT',{student_id:alice.id,part2_score:85},{id:paper.id})).status,200);
+  });
+  await t.test('including and excluding Part I preserves question banks and protects all recorded history',async()=>{
+   identity=teacher;
+   const config=payload('online',[groupA.id],{title:'Optional Part I key preservation',part2_max:100,is_published:false});
+   const paper=(await call('papers','POST',config)).body.paper;
+   const questions=await sql`SELECT * FROM questions WHERE exam_id=${paper.id} ORDER BY id`;
+   const disabled=await call('papers/[id]','PATCH',{...config,part1_max:0,is_published:true},{id:paper.id});
+   assert.equal(disabled.status,200);assert.equal(disabled.body.paper.part1_max,0);assert.equal(disabled.body.paper.is_published,true);
+   assert.deepEqual(await sql`SELECT * FROM questions WHERE exam_id=${paper.id} ORDER BY id`,questions);
+   assert.equal((await call('papers/[id]/questions','PUT',{questions:questions.map(q=>({...q,correct_option:'a'}))},{id:paper.id})).status,400);
+   const enabled=await call('papers/[id]','PATCH',{...config,is_published:true},{id:paper.id});
+   assert.equal(enabled.status,200);assert.equal(enabled.body.paper.is_published,false);assert.equal(enabled.body.paper.part1_max,2);
+   const detail=(await call('papers/[id]','GET',undefined,{id:physical.id})).body.paper;
+   assert.equal((await call('papers/[id]','PATCH',{...detail,group_ids:detail.groups.map(group=>group.id),part1_max:0},{id:physical.id})).status,409);
+   const online=(await call('papers/[id]','GET',undefined,{id:newOnline.id})).body.paper;
+   assert.equal((await call('papers/[id]','PATCH',{...online,group_ids:[groupA.id,groupB.id],part1_max:0,part2_max:100},{id:newOnline.id})).status,409);
+   await assert.rejects(async()=>sql`UPDATE papers SET part1_max=0,part2_max=100 WHERE id=${newOnline.id}`);
+   await assert.rejects(async()=>sql`UPDATE papers SET part1_max=0 WHERE id=${physical.id}`);
+   assert.equal((await call('papers','POST',payload('physical',[groupA.id],{part1_max:0,part2_max:0}))).status,400);
+   await assert.rejects(async()=>sql`INSERT INTO papers (teacher_id,title,part1_max,part2_max) VALUES (${teacher.id},'No included parts',0,0)`);
   });
  }finally{await database.close();}
 });
@@ -308,5 +538,24 @@ test('dashboard schedules use school dates and actual attempt deadlines without 
  const partial=dashboard.progress.find(result=>result.id==='partial-zero');
  assert.equal(partial.score,0);assert.equal(partial.maximum,50);assert.equal(partial.complete,false);
  assert.equal(JSON.stringify(inputs),before);
+ const independent=buildStudentDashboard(classes,[paper('mixed',{delivery_mode:'physical',paper_date:'2026-12-28',part2_max:50,
+  part2_delivery_mode:'online',start_time:'2026-12-28T01:00:00Z',end_time:'2026-12-28T03:00:00Z',
+  part2_start_time:'2026-12-29T19:00:00Z',part2_end_time:'2026-12-29T21:00:00Z'})],now);
+ assert.equal(independent.exams.length,1);assert.equal(independent.exams[0].part,2);
+ assert.equal(independent.exams[0].status,'available');assert.match(independent.exams[0].href,/\/part2$/);
+ const standalone=buildStudentDashboard(classes,[
+  paper('part2-upload',{part1_max:0,part2_max:100,part2_delivery_mode:'online',part2_start_time:'2026-12-29T19:00:00Z',part2_end_time:'2026-12-29T21:00:00Z'}),
+  paper('part2-physical',{part1_max:0,part2_max:100,part2_delivery_mode:'physical'}),
+  paper('part2-marked-zero',{part1_max:0,part2_max:100,part2_delivery_mode:'physical',part2_score:0}),
+  paper('part2-submitted',{part1_max:0,part2_max:100,part2_delivery_mode:'online',part2_submitted_at:'2026-12-29T19:00:00Z'}),
+ ],now);
+ assert.equal(standalone.exams.length,2);assert.ok(standalone.exams.every(exam=>exam.part===2));
+ assert.equal(standalone.stats.completed_count,2);assert.equal(standalone.stats.awaiting_marks,1);
+ assert.equal(standalone.stats.available_count,1);assert.equal(standalone.stats.upcoming_count,1);
+ assert.equal(standalone.progress[0].score,0);assert.equal(standalone.progress[0].maximum,100);assert.equal(standalone.progress[0].complete,true);
+ const {hasOnlinePart,hasPhysicalPart,partAvailability,paperDeliveryLabel}=load('lib/paper-parts.ts');
+ const onlyPhysical={part1_max:0,part2_max:100,delivery_mode:'online',part2_delivery_mode:'physical',start_time:null,end_time:null};
+ assert.equal(hasOnlinePart(onlyPhysical),false);assert.equal(hasPhysicalPart(onlyPhysical),true);assert.equal(paperDeliveryLabel(onlyPhysical),'Physical');
+ assert.equal(partAvailability(onlyPhysical,1,now.getTime()),'not_included');
 });
 

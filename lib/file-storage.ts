@@ -37,17 +37,19 @@ export async function saveFileToNeon({
   fileName,
   mimeType,
   buffer,
+  isPrivate = false,
 }: {
   fileName: string;
   mimeType?: string;
   buffer: Buffer;
+  isPrivate?: boolean;
 }): Promise<{ id: string; url: string; fileName: string; mimeType: string }> {
   const resolvedMime = mimeType || getMimeTypeFromFilename(fileName);
   const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
 
   const rows = await sql`
-    INSERT INTO stored_files (file_name, mime_type, file_data, file_size)
-    VALUES (${safeName}, ${resolvedMime}, ${buffer}, ${buffer.length})
+    INSERT INTO stored_files (file_name, mime_type, file_data, file_size, is_private)
+    VALUES (${safeName}, ${resolvedMime}, ${buffer}, ${buffer.length}, ${isPrivate})
     RETURNING id, file_name, mime_type;
   `;
 

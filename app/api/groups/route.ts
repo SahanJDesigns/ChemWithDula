@@ -15,8 +15,8 @@ export async function GET() {
     ` : await sql`
       SELECT g.id,g.name,g.teacher_id,g.created_at,u.full_name AS teacher_name,
         (SELECT count(*)::int FROM paper_groups pg JOIN papers p ON p.id=pg.paper_id WHERE pg.group_id=g.id AND p.is_published) AS paper_count,
-        (SELECT count(*)::int FROM paper_groups pg JOIN papers p ON p.id=pg.paper_id WHERE pg.group_id=g.id AND p.is_published AND p.delivery_mode='online') AS online_count,
-        (SELECT count(*)::int FROM paper_groups pg JOIN papers p ON p.id=pg.paper_id WHERE pg.group_id=g.id AND p.is_published AND p.delivery_mode='physical') AS physical_count
+        (SELECT count(*)::int FROM paper_groups pg JOIN papers p ON p.id=pg.paper_id WHERE pg.group_id=g.id AND p.is_published AND (p.part1_max>0 AND p.delivery_mode='online' OR p.part2_max>0 AND p.part2_delivery_mode='online')) AS online_count,
+        (SELECT count(*)::int FROM paper_groups pg JOIN papers p ON p.id=pg.paper_id WHERE pg.group_id=g.id AND p.is_published AND (p.part1_max>0 AND p.delivery_mode='physical' OR p.part2_max>0 AND p.part2_delivery_mode='physical')) AS physical_count
       FROM student_groups g JOIN users u ON u.id=g.teacher_id
       JOIN student_group_members m ON m.group_id=g.id WHERE m.student_id=${user.id} ORDER BY g.name,g.id
     `;

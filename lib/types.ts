@@ -46,7 +46,14 @@ export interface ProgressPaper {
 
 export interface Paper extends ProgressPaper {
   updated_at?: string;
+  /** Part I delivery and availability. */
   delivery_mode: 'online' | 'physical';
+  part2_delivery_mode: 'online' | 'physical';
+  part2_start_time: string | null;
+  part2_end_time: string | null;
+  part2_pdf_url: string | null;
+  part2_submitted_at?: string | null;
+  part2_submission_id?: string | null;
   description: string;
   duration_minutes: number;
   start_time: string | null;
@@ -56,6 +63,7 @@ export interface Paper extends ProgressPaper {
   option_count: number;
   groups: Pick<StudentGroup,'id'|'name'>[];
   question_count?: number;
+  question_maximum?: number;
   attempt_count?: number;
   result_count?: number;
   attempt_id?: string | null;
@@ -91,6 +99,19 @@ export interface PaperMark {
   email?: string;
   part1_score: number | null;
   part2_score: number | null;
+  part1_source?: string | null;
+  automatic_part1_score?: number | null;
+}
+
+export interface Part2Submission {
+  id: string;
+  student_id: string;
+  file_id: string;
+  file_name: string;
+  file_size: number;
+  submitted_at: string;
+  full_name?: string;
+  email?: string;
 }
 
 export interface ProgressPoint extends ProgressPaper {

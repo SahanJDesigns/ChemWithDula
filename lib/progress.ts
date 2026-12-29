@@ -7,7 +7,7 @@ export function getReleasedResults(points: ProgressPoint[]) {
   // Creation order determines the latest paper, even when its paper date is backdated.
   return [...points].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || a.id.localeCompare(b.id))
     .flatMap(point => (['part1', 'part2'] as const)
-      .filter(part => point[`${part}_count`] > 0)
+      .filter(part => point[`${part}_max`] > 0 && point[`${part}_count`] > 0)
       .map(part => ({
         ...getProgressValues(point, part),
         id: `${point.id}-${part}`,
@@ -26,8 +26,8 @@ export type ReleasedResult = ReturnType<typeof getReleasedResults>[number];
 export function getProgressValues(point: ProgressPoint, part: PaperPart) {
   if (part === 'combined') {
     return {
-      score: 'combined_score' in point ? point.combined_score ?? null : point.part1_score !== null && point.part2_score !== null
-        ? point.part1_score + point.part2_score : null,
+      score: 'combined_score' in point ? point.combined_score ?? null : (point.part1_max === 0 || point.part1_score !== null) && (point.part2_max === 0 || point.part2_score !== null)
+        ? (point.part1_max === 0 ? 0 : point.part1_score!) + (point.part2_max === 0 ? 0 : point.part2_score!) : null,
       maximum: point.combined_maximum ?? point.part1_max + point.part2_max,
       average: point.combined_average,
       highest: point.combined_highest,
@@ -44,7 +44,7 @@ export function getProgressValues(point: ProgressPoint, part: PaperPart) {
 }
 
 export function percentage(score: number | null, maximum: number): number | null {
-  return score === null ? null : Math.round((score / maximum) * 10000) / 100;
+  return score === null || maximum <= 0 ? null : Math.round((score / maximum) * 10000) / 100;
 }
 
 export function formatMark(score: number | null): string {
@@ -65,9 +65,10 @@ export function validatePaper(body: Record<string, unknown>): string | null {
   }
   for (const key of ['part1_max', 'part2_max']) {
     const value = body[key];
-    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 10000) {
-      return 'Maximum marks for each part must be greater than 0 and no more than 10,000.';
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 10000) {
+      return 'Maximum marks for each part must be from 0 to 10,000.';
     }
   }
+  if (body.part1_max === 0 && body.part2_max === 0) return 'Include at least one paper part.';
   return null;
 }
