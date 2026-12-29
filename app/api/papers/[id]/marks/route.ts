@@ -1,72 +1,38 @@
-import { NextResponse } from 'next/server';
 import { sql } from '@/lib/db';
-import { getCurrentProfile } from '@/lib/profile-server';
+import { ownedPaper,paperResponse,paperUser,PaperError } from '@/lib/papers-server';
 import { isUuid } from '@/lib/progress';
-
-export const dynamic = 'force-dynamic';
-
-export async function GET(req: Request, { params }: { params: { id: string } }) {
-  try {
-    const profile = await getCurrentProfile();
-    if (!profile) return NextResponse.json({ error: 'Sign in to view marks.' }, { status: 401 });
-    if (profile.role !== 'teacher') return NextResponse.json({ error: 'Teacher access required.' }, { status: 403 });
-    if (!isUuid(params.id)) return NextResponse.json({ error: 'Invalid paper.' }, { status: 400 });
-    const [paper] = await sql`SELECT *, part1_max::float8 AS part1_max, part2_max::float8 AS part2_max FROM progress_papers WHERE id = ${params.id} AND teacher_id = ${profile.id}`;
-    if (!paper) return NextResponse.json({ error: 'Paper not found.' }, { status: 404 });
-    const searchParams = new URL(req.url).searchParams;
-    const pattern = `%${searchParams.get('q')?.trim().slice(0, 200) || ''}%`;
-    const studentId = searchParams.get('student_id') || null;
-    if (studentId && !isUuid(studentId)) return NextResponse.json({ error: 'Invalid student.' }, { status: 400 });
-    const marks = await sql`
-      SELECT p.id AS student_id, p.full_name, p.school, m.part1_score::float8 AS part1_score, m.part2_score::float8 AS part2_score
-      FROM profiles p JOIN users u ON u.id = p.id
-      LEFT JOIN paper_marks m ON m.student_id = p.id AND m.paper_id = ${paper.id}
-      WHERE p.role = 'student' AND p.is_student = true
-        AND (${studentId}::uuid IS NULL OR p.id = ${studentId}::uuid)
-        AND (p.full_name ILIKE ${pattern} OR p.school ILIKE ${pattern} OR u.email ILIKE ${pattern} OR p.phone ILIKE ${pattern})
-      ORDER BY p.full_name, p.id LIMIT 100
-    `;
-    return NextResponse.json({ paper, marks });
-  } catch (error) {
-    console.error('Marks lookup failed:', error);
-    return NextResponse.json({ error: 'Unable to load marks.' }, { status: 500 });
+export const dynamic='force-dynamic';
+export async function GET(req:Request,{params}:{params:{id:string}}) {return paperResponse(async()=>{
+  const user=await paperUser(true),paper=await ownedPaper(params.id,user.id);
+  const query=new URL(req.url).searchParams,pattern=`%${query.get('q')?.trim().slice(0,200)||''}%`,group=query.get('group_id');
+  const marks=await sql`SELECT u.id AS student_id,u.full_name,u.school,u.email,u.avatar_url,
+    s.part1_score::float8 AS part1_score,s.part2_score::float8 AS part2_score,s.part1_source
+    FROM users u LEFT JOIN paper_scores s ON s.student_id=u.id AND s.paper_id=${paper.id}
+    WHERE u.role='student' AND EXISTS (SELECT 1 FROM student_group_members gm JOIN paper_groups pg ON pg.group_id=gm.group_id
+      WHERE gm.student_id=u.id AND pg.paper_id=${paper.id} AND (${group}::text IS NULL OR gm.group_id::text=${group}))
+      AND (u.full_name ILIKE ${pattern} OR u.school ILIKE ${pattern} OR u.email ILIKE ${pattern} OR u.phone ILIKE ${pattern})
+    ORDER BY u.full_name,u.id LIMIT 200`;
+  return {paper,marks};
+});}
+export async function PUT(req:Request,{params}:{params:{id:string}}) {return paperResponse(async()=>{
+  const user=await paperUser(true),paper=await ownedPaper(params.id,user.id),body=await req.json();
+  if (!isUuid(body?.student_id)) throw new PaperError('Choose a student.');
+  const [eligible]=await sql`SELECT u.id FROM users u WHERE u.id=${body.student_id} AND u.role='student'
+    AND EXISTS (SELECT 1 FROM student_group_members gm JOIN paper_groups pg ON pg.group_id=gm.group_id
+      WHERE gm.student_id=u.id AND pg.paper_id=${paper.id})`;
+  if (!eligible) throw new PaperError('This student is not in a group assigned to the paper.',403);
+  for (const key of ['part1_score','part2_score']) {
+    const maximum=key==='part1_score'?paper.part1_max:paper.part2_max,value=body[key];
+    if (value!==null && (typeof value!=='number'||!Number.isFinite(value)||value<0||value>maximum)) throw new PaperError('Enter valid marks within the paper maximums, or leave them blank.');
+    if (key==='part2_score'&&paper.part2_max===0&&value!==null) throw new PaperError('This paper has no Part II.');
   }
-}
-
-export async function PUT(req: Request, { params }: { params: { id: string } }) {
-  try {
-    const profile = await getCurrentProfile();
-    if (!profile) return NextResponse.json({ error: 'Sign in to save marks.' }, { status: 401 });
-    if (profile.role !== 'teacher') return NextResponse.json({ error: 'Teacher access required.' }, { status: 403 });
-    if (!isUuid(params.id)) return NextResponse.json({ error: 'Invalid paper.' }, { status: 400 });
-    const body = await req.json();
-    if (!isUuid(body?.student_id)) return NextResponse.json({ error: 'Invalid student.' }, { status: 400 });
-    const [paper] = await sql`SELECT *, part1_max::float8 AS part1_max, part2_max::float8 AS part2_max FROM progress_papers WHERE id = ${params.id} AND teacher_id = ${profile.id}`;
-    if (!paper) return NextResponse.json({ error: 'Paper not found.' }, { status: 404 });
-    for (const [key, maximum] of [['part1_score', paper.part1_max], ['part2_score', paper.part2_max]] as const) {
-      const score = body[key];
-      if (score !== null && (typeof score !== 'number' || !Number.isFinite(score) || score < 0 || score > maximum)) {
-        return NextResponse.json({ error: `Enter a mark between 0 and ${maximum} for ${key === 'part1_score' ? 'Part I' : 'Part II'}, or leave it blank.` }, { status: 400 });
-      }
-    }
-    const [student] = await sql`SELECT id FROM profiles WHERE id = ${body.student_id} AND role = 'student' AND is_student = true`;
-    if (!student) return NextResponse.json({ error: 'Marks can only be entered for accounts labelled is_student.' }, { status: 400 });
-    if (body.part1_score === null && body.part2_score === null) {
-      await sql`DELETE FROM paper_marks WHERE paper_id = ${paper.id} AND student_id = ${student.id}`;
-      return NextResponse.json({ mark: null });
-    }
-    const [mark] = await sql`
-      INSERT INTO paper_marks (paper_id, student_id, part1_score, part2_score)
-      VALUES (${paper.id}, ${student.id}, ${body.part1_score}, ${body.part2_score})
-      ON CONFLICT (paper_id, student_id) DO UPDATE SET part1_score = EXCLUDED.part1_score,
-        part2_score = EXCLUDED.part2_score, updated_at = now() RETURNING *
-    `;
-    return NextResponse.json({ mark });
-  } catch (error) {
-    if ((error as { code?: string }).code === 'P0001') {
-      return NextResponse.json({ error: 'A mark cannot exceed its paper part maximum. Refresh and try again.' }, { status: 400 });
-    }
-    console.error('Saving marks failed:', error);
-    return NextResponse.json({ error: 'Unable to save these marks.' }, { status: 500 });
+  const [existing]=await sql`SELECT * FROM paper_marks WHERE paper_id=${paper.id} AND student_id=${eligible.id}`;
+  const part1=paper.delivery_mode==='online'?(existing?.part1_score ?? null):body.part1_score;
+  if (part1===null && body.part2_score===null) {
+    await sql`DELETE FROM paper_marks WHERE paper_id=${paper.id} AND student_id=${eligible.id}`;
+  } else {
+    await sql`INSERT INTO paper_marks (paper_id,student_id,part1_score,part2_score) VALUES (${paper.id},${eligible.id},${part1},${body.part2_score})
+      ON CONFLICT (paper_id,student_id) DO UPDATE SET part1_score=EXCLUDED.part1_score,part2_score=EXCLUDED.part2_score,updated_at=now()`;
   }
-}
+  return {saved:true};
+});}

@@ -30,8 +30,8 @@ export async function POST(req: Request) {
         VALUES (${fileName}, ${file.type}, ${buffer}, ${buffer.length})
         RETURNING id, file_name
       )
-      UPDATE profiles SET avatar_url = '/api/files/' || photo.id::text || '/' || photo.file_name
-      FROM photo WHERE profiles.id = ${profile.id} RETURNING profiles.avatar_url
+      UPDATE users SET avatar_url = '/api/files/' || photo.id::text || '/' || photo.file_name
+      FROM photo WHERE users.id = ${profile.id} RETURNING users.avatar_url
     `;
     return NextResponse.json({ avatar_url: updated.avatar_url });
   } catch (error) {
@@ -44,7 +44,7 @@ export async function DELETE() {
   try {
     const profile = await getCurrentProfile();
     if (!profile) return NextResponse.json({ error: 'Sign in to remove your photo.' }, { status: 401 });
-    await sql`UPDATE profiles SET avatar_url = NULL WHERE id = ${profile.id}`;
+    await sql`UPDATE users SET avatar_url = NULL WHERE id = ${profile.id}`;
     return NextResponse.json({ avatar_url: null });
   } catch (error) {
     console.error('Profile photo removal failed:', error);

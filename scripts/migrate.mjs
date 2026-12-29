@@ -91,13 +91,16 @@ async function runMigrations() {
     const sqlContent = fs.readFileSync(filePath, 'utf8');
 
     try {
-      // Execute the migration SQL
+      // Schema changes and migration tracking must commit together.
+      await client.query('BEGIN');
       await client.query(sqlContent);
       // Record migration
       await client.query('INSERT INTO _migrations (name) VALUES ($1);', [file]);
+      await client.query('COMMIT');
       console.log(`✅ [Applied] ${file}`);
       appliedCount++;
     } catch (err) {
+      await client.query('ROLLBACK');
       console.error(`❌ Failed to apply ${file}:`, err);
       await client.end();
       process.exit(1);

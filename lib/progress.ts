@@ -12,7 +12,7 @@ export function getReleasedResults(points: ProgressPoint[]) {
         ...getProgressValues(point, part),
         id: `${point.id}-${part}`,
         paper_id: point.id,
-        combined_maximum: point.part1_max + point.part2_max,
+        combined_maximum: point.combined_maximum ?? point.part1_max + point.part2_max,
         part,
         title: point.title,
         label: `${point.title} · ${part === 'part1' ? 'Part I' : 'Part II'}`,
@@ -26,9 +26,9 @@ export type ReleasedResult = ReturnType<typeof getReleasedResults>[number];
 export function getProgressValues(point: ProgressPoint, part: PaperPart) {
   if (part === 'combined') {
     return {
-      score: point.part1_score !== null && point.part2_score !== null
+      score: 'combined_score' in point ? point.combined_score ?? null : point.part1_score !== null && point.part2_score !== null
         ? point.part1_score + point.part2_score : null,
-      maximum: point.part1_max + point.part2_max,
+      maximum: point.combined_maximum ?? point.part1_max + point.part2_max,
       average: point.combined_average,
       highest: point.combined_highest,
       count: point.combined_count,

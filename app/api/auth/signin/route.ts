@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { sql } from '@/lib/db';
 import { comparePassword, signToken, AUTH_COOKIE_NAME } from '@/lib/auth-server';
+import { toUserProfile } from '@/lib/user-profile';
+import { StudentProfile } from '@/lib/types';
 
 export async function POST(req: Request) {
   try {
@@ -15,7 +17,8 @@ export async function POST(req: Request) {
 
     // Query user
     const [user] = await sql`
-      SELECT id, email, password_hash, full_name, role, phone, created_at
+      SELECT id, email, password_hash, full_name, role, phone, school, avatar_url, is_student, created_at,
+        EXISTS (SELECT 1 FROM student_group_members gm WHERE gm.student_id = users.id) AS has_groups
       FROM users
       WHERE email = ${cleanEmail}
       LIMIT 1;
@@ -30,23 +33,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Invalid email or password.' }, { status: 401 });
     }
 
-    // Query profile
-    let [profile] = await sql`
-      SELECT id, full_name, role, phone, school, is_student, created_at
-      FROM profiles
-      WHERE id = ${user.id}
-      LIMIT 1;
-    `;
-
-    if (!profile) {
-      // Auto-heal profile if missing
-      [profile] = await sql`
-        INSERT INTO profiles (id, full_name, role, phone, is_student)
-        VALUES (${user.id}, ${user.full_name}, ${user.role}, ${user.phone || ''}, ${user.role === 'student'})
-        RETURNING *;
-      `;
-    }
-
     // Sign session token
     const token = await signToken({
       id: user.id,
@@ -57,7 +43,7 @@ export async function POST(req: Request) {
 
     const response = NextResponse.json({
       user: { id: user.id, email: user.email },
-      profile,
+      profile: toUserProfile(user as StudentProfile),
     });
 
     response.cookies.set(AUTH_COOKIE_NAME, token, {

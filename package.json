@@ -9,7 +9,11 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "db:migrate": "node scripts/migrate.mjs",
-    "test:progress": "node scripts/test-progress.mjs"
+    "test": "node --test scripts/test-papers.mjs scripts/test-user-merge.mjs",
+    "test:progress": "node scripts/test-papers.mjs",
+    "test:user-merge": "node scripts/test-user-merge.mjs",
+    "test:groups": "node scripts/test-papers.mjs",
+    "test:papers": "node scripts/test-papers.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.0",

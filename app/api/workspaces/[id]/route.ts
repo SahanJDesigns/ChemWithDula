@@ -1,0 +1,17 @@
+import { sql } from '@/lib/db';
+import { accessibleGroup, paperResponse, paperUser } from '@/lib/papers-server';
+export const dynamic='force-dynamic';
+export async function GET(_req:Request,{params}:{params:{id:string}}) {
+  return paperResponse(async()=>{
+    const user=await paperUser(),group=await accessibleGroup(params.id,user);
+    const papers=await sql`SELECT p.*,p.paper_date::text AS paper_date,p.part1_max::float8 AS part1_max,p.part2_max::float8 AS part2_max,
+      a.id AS attempt_id,a.started_at AS attempt_started_at,a.submitted_at,a.score,a.total_points,
+      s.part1_score::float8 AS part1_score,s.part2_score::float8 AS part2_score,
+      (SELECT count(*)::int FROM questions q WHERE q.exam_id=p.id) AS question_count
+      FROM papers p JOIN paper_groups pg ON pg.paper_id=p.id AND pg.group_id=${params.id}
+      LEFT JOIN exam_attempts a ON a.exam_id=p.id AND a.student_id=${user.id}
+      LEFT JOIN paper_scores s ON s.paper_id=p.id AND s.student_id=${user.id}
+      WHERE (${user.role==='teacher'}=true OR p.is_published=true) ORDER BY p.paper_date DESC,p.created_at DESC`;
+    return {group,papers};
+  });
+}

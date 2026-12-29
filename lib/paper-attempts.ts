@@ -1,0 +1,80 @@
+import { sql } from '@/lib/db';
+import { accessiblePaper, PaperError } from '@/lib/papers-server';
+import { isUuid } from '@/lib/progress';
+import { ExamAttempt } from '@/lib/types';
+
+export function attemptDeadline(paper: { duration_minutes: number; end_time: string | null }, attempt: { started_at: string }) {
+  return Math.min(Date.parse(attempt.started_at)+paper.duration_minutes*60000,paper.end_time ? Date.parse(paper.end_time) : Infinity);
+}
+export async function submitPaperAttempt(paperId: string, studentId: string) {
+  // Serialize saving/submitting through the attempt row. Repeated submissions
+  // are idempotent; the server calculates every correctness flag and total.
+  const [, , result] = await sql.transaction([
+    sql`SELECT id FROM exam_attempts WHERE exam_id=${paperId} AND student_id=${studentId} FOR UPDATE`,
+    sql`UPDATE student_answers a SET is_correct=(a.selected_option IS NOT NULL AND a.selected_option=q.correct_option)
+      FROM questions q,exam_attempts attempt WHERE a.question_id=q.id AND a.attempt_id=attempt.id
+        AND attempt.exam_id=${paperId} AND attempt.student_id=${studentId} AND attempt.submitted_at IS NULL`,
+    sql`UPDATE exam_attempts attempt SET submitted_at=now(),is_graded=true,
+      score=(SELECT coalesce(sum(CASE WHEN a.selected_option=q.correct_option THEN q.points ELSE 0 END),0)::int
+        FROM questions q LEFT JOIN student_answers a ON a.question_id=q.id AND a.attempt_id=attempt.id WHERE q.exam_id=attempt.exam_id),
+      total_points=(SELECT coalesce(sum(points),0)::int FROM questions WHERE exam_id=attempt.exam_id)
+      WHERE attempt.exam_id=${paperId} AND attempt.student_id=${studentId} AND attempt.submitted_at IS NULL RETURNING *`,
+  ]);
+  if (result.length) return result[0] as ExamAttempt;
+  const [existing] = await sql`SELECT * FROM exam_attempts WHERE exam_id=${paperId} AND student_id=${studentId}`;
+  if (!existing) throw new PaperError('Start this exam before submitting.',409);
+  return existing as ExamAttempt;
+}
+export async function onlinePaperSession(groupId: string, paperId: string, user: {id:string;role:string}, start = false) {
+  const paper = await accessiblePaper(groupId,paperId,user);
+  if (user.role !== 'student') throw new PaperError('Online attempts are for student accounts.',403);
+  if (paper.delivery_mode !== 'online') throw new PaperError('Physical exams are marked by your teacher.',400);
+  let [attempt] = await sql`SELECT * FROM exam_attempts WHERE exam_id=${paperId} AND student_id=${user.id}` as unknown as ExamAttempt[];
+  const now = Date.now();
+  if (start && !attempt) {
+    if (paper.start_time && Date.parse(paper.start_time)>now) throw new PaperError('This exam has not opened yet.',409);
+    if (paper.end_time && Date.parse(paper.end_time)<=now) throw new PaperError('This exam is closed.',409);
+    const [key] = await sql`SELECT count(*)::int AS total,count(correct_option)::int AS keyed FROM questions WHERE exam_id=${paperId}`;
+    if (!key.total || key.total !== key.keyed) throw new PaperError('The teacher has not completed the answer key.',409);
+    await sql`INSERT INTO exam_attempts (exam_id,student_id) VALUES (${paperId},${user.id}) ON CONFLICT (exam_id,student_id) DO NOTHING`;
+    [attempt] = await sql`SELECT * FROM exam_attempts WHERE exam_id=${paperId} AND student_id=${user.id}` as unknown as ExamAttempt[];
+  }
+  if (attempt && !attempt.submitted_at && attemptDeadline(paper,attempt)<=now) attempt=await submitPaperAttempt(paperId,user.id);
+  const review = !!attempt?.submitted_at;
+  // No answer key or correctness flags reach the student before submission.
+  const questions = attempt ? await sql(`SELECT id,question_text,image_url,option_a,option_b,option_c,option_d,option_e,
+    option_a_image_url,option_b_image_url,option_c_image_url,option_d_image_url,option_e_image_url,order_index,points${review ? ',correct_option' : ''}
+    FROM questions WHERE exam_id=$1 ORDER BY order_index,id`,[paperId]) : [];
+  const answers = attempt ? await sql(`SELECT question_id,selected_option${review ? ',is_correct' : ''}
+    FROM student_answers WHERE attempt_id=$1`,[attempt.id]) : [];
+  return { paper:{...paper,pdf_url:attempt?paper.pdf_url:null},attempt: attempt || null,questions,answers,deadline: attempt ? new Date(attemptDeadline(paper,attempt)).toISOString() : null };
+}
+export async function savePaperAnswers(groupId: string, paperId: string, user: {id:string;role:string}, values: unknown) {
+  const paper = await accessiblePaper(groupId,paperId,user);
+  if (user.role !== 'student' || paper.delivery_mode !== 'online') throw new PaperError('Only students can answer online papers.',403);
+  if (!Array.isArray(values) || !values.length || values.length>200) throw new PaperError('Send 1–200 answers.');
+  const answers = new Map<string,string|null>();
+  for (const value of values) {
+    if (!value || !isUuid(value.question_id) || (value.selected_option !== null && !['a','b','c','d','e'].includes(value.selected_option))) throw new PaperError('Invalid answer.');
+    answers.set(value.question_id,value.selected_option);
+  }
+  const [attempt] = await sql`SELECT * FROM exam_attempts WHERE exam_id=${paperId} AND student_id=${user.id}` as unknown as ExamAttempt[];
+  if (!attempt) throw new PaperError('Start the exam first.',409);
+  if (attempt.submitted_at) throw new PaperError('This exam has already been submitted.',409);
+  if (attemptDeadline(paper,attempt)<=Date.now()) { await submitPaperAttempt(paperId,user.id); throw new PaperError('Your exam time has ended and the saved answers were submitted.',409); }
+  const ids=[...answers.keys()], options=[...answers.values()];
+  const [valid] = await sql`SELECT count(*)::int AS count FROM questions WHERE exam_id=${paperId} AND id=ANY(${ids}::uuid[])`;
+  if (valid.count !== ids.length) throw new PaperError('An answer does not belong to this paper.');
+  const [, saved] = await sql.transaction([
+    sql`SELECT id FROM exam_attempts WHERE id=${attempt.id} FOR UPDATE`,
+    sql`INSERT INTO student_answers (attempt_id,question_id,selected_option)
+      SELECT a.id,requested.question_id,requested.selected_option FROM exam_attempts a
+      CROSS JOIN unnest(${ids}::uuid[],${options}::text[]) requested(question_id,selected_option)
+      JOIN papers p ON p.id=a.exam_id
+      WHERE a.id=${attempt.id} AND a.submitted_at IS NULL
+        AND now()<least(a.started_at+make_interval(mins=>p.duration_minutes),coalesce(p.end_time,'infinity'::timestamptz))
+      ON CONFLICT (attempt_id,question_id) DO UPDATE SET selected_option=EXCLUDED.selected_option,is_correct=NULL RETURNING question_id`,
+  ]);
+  if (saved.length !== ids.length) throw new PaperError('The exam has already been submitted or its time has ended.',409);
+  return { saved: saved.length };
+}

@@ -12,7 +12,7 @@ import StudentAvatar from '@/components/StudentAvatar';
 
 type PerformerPart = 'overall' | 'part1' | 'part2';
 
-export default function TopPerformers({ results, studentId }: { results: ReleasedResult[]; studentId: string }) {
+export default function TopPerformers({ results, studentId, groupId }: { results: ReleasedResult[]; studentId: string; groupId: string }) {
   const paperSelectId = useId();
   const partSelectId = useId();
   const papers = useMemo(() => Array.from(new Map(results.map(result => [result.paper_id, result])).values()), [results]);
@@ -37,12 +37,12 @@ export default function TopPerformers({ results, studentId }: { results: Release
     setLoading(true);
     setError('');
     setPerformers([]);
-    apiRequest<{ performers: TopPerformer[] }>(`/api/progress/top-performers?paper_id=${selectedPaperId}&part=${part}`, { signal: controller.signal })
+    apiRequest<{ performers: TopPerformer[] }>(`/api/workspaces/${groupId}/top-performers?paper_id=${selectedPaperId}&part=${part}`, { signal: controller.signal })
       .then(data => setPerformers(data.performers))
       .catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Unable to load top performers.'); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [selectedPaperId, part, revision]);
+  }, [selectedPaperId, part, groupId, revision]);
 
   if (!selectedPaper) return <p className="rounded-xl border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">Top performers will appear when marks are added for a paper.</p>;
 

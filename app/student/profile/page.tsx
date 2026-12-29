@@ -88,7 +88,7 @@ export default function StudentProfilePage() {
                 </div>
                 <p className="mt-2 text-xs text-muted-foreground">JPEG, PNG, WebP, or GIF, up to 2 MB. Your photo appears in Top Performers.</p>
               </div>
-              {profile?.is_student && <span className="ml-auto rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">is_student</span>}
+              {profile?.has_groups && <span className="ml-auto rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">Class member</span>}
             </div>
             <div className="grid gap-5 sm:grid-cols-2">
               {([
@@ -104,7 +104,7 @@ export default function StudentProfilePage() {
                 </div>
               ))}
             </div>
-            <p className="text-xs text-muted-foreground">Your teacher manages the is_student label used for progress tracking.</p>
+            <p className="text-xs text-muted-foreground">Your teacher manages your class assignments and exam access.</p>
             {error && <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
             {saved && <p role="status" className="flex items-center gap-2 text-sm text-emerald-700"><CheckCircle2 className="h-4 w-4" />Profile updated.</p>}
             {photoMessage && <p role="status" className="text-sm text-emerald-700">{photoMessage}</p>}

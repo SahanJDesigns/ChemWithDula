@@ -13,11 +13,25 @@ export interface Profile {
   school: string;
   avatar_url: string | null;
   is_student: boolean;
+  has_groups: boolean;
   created_at: string;
 }
 
 export interface StudentProfile extends Profile {
   email: string;
+  groups?: Pick<StudentGroup, 'id' | 'name'>[];
+}
+
+export interface StudentGroup {
+  id: string;
+  teacher_id: string;
+  name: string;
+  created_at: string;
+  student_count?: number;
+  teacher_name?: string;
+  paper_count?: number;
+  online_count?: number;
+  physical_count?: number;
 }
 
 export interface ProgressPaper {
@@ -30,15 +44,58 @@ export interface ProgressPaper {
   created_at: string;
 }
 
+export interface Paper extends ProgressPaper {
+  updated_at?: string;
+  delivery_mode: 'online' | 'physical';
+  description: string;
+  duration_minutes: number;
+  start_time: string | null;
+  end_time: string | null;
+  is_published: boolean;
+  pdf_url: string | null;
+  option_count: number;
+  groups: Pick<StudentGroup,'id'|'name'>[];
+  question_count?: number;
+  attempt_count?: number;
+  result_count?: number;
+  attempt_id?: string | null;
+  submitted_at?: string | null;
+  attempt_started_at?: string | null;
+  part1_score?: number | null;
+  part2_score?: number | null;
+  score?: number | null;
+  total_points?: number | null;
+}
+
+export interface PaperQuestion extends Omit<Question,'correct_option'> {
+  correct_option?: 'a'|'b'|'c'|'d'|'e'|null;
+  option_a_image_url?: string|null;
+  option_b_image_url?: string|null;
+  option_c_image_url?: string|null;
+  option_d_image_url?: string|null;
+  option_e_image_url?: string|null;
+}
+
+export interface OnlinePaperSession {
+  paper: Paper;
+  attempt: ExamAttempt|null;
+  questions: PaperQuestion[];
+  answers: {question_id:string;selected_option:'a'|'b'|'c'|'d'|'e'|null;is_correct?:boolean|null}[];
+  deadline: string|null;
+}
+
 export interface PaperMark {
   student_id: string;
   full_name: string;
   school: string;
+  email?: string;
   part1_score: number | null;
   part2_score: number | null;
 }
 
 export interface ProgressPoint extends ProgressPaper {
+  combined_score?: number|null;
+  combined_maximum?: number;
   teacher_name: string;
   part1_score: number | null;
   part2_score: number | null;
@@ -54,7 +111,8 @@ export interface ProgressPoint extends ProgressPaper {
 }
 
 export interface StudentProgress {
-  student: Pick<Profile, 'id' | 'full_name' | 'school' | 'is_student' | 'avatar_url'>;
+  group?: StudentGroup;
+  student: Pick<Profile, 'id' | 'full_name' | 'school' | 'has_groups' | 'avatar_url'>;
   points: ProgressPoint[];
 }
 
@@ -79,7 +137,7 @@ export interface Exam {
   pdf_url?: string | null;
   option_count?: number;
   created_at: string;
-  profiles?: Profile;
+  teacher?: Pick<Profile, 'full_name'>;
   questions?: Question[];
 }
 
@@ -109,7 +167,7 @@ export interface ExamAttempt {
   total_points: number | null;
   is_graded: boolean;
   created_at: string;
-  profiles?: Profile;
+  student?: Pick<Profile, 'full_name'>;
   exams?: Exam;
 }
 

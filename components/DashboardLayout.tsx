@@ -5,7 +5,9 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useSidebar } from '@/contexts/SidebarContext';
 import { BookOpen, LayoutGrid, LogOut, X, Users, UserRound, TrendingUp, ClipboardPenLine } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { apiRequest } from '@/lib/api-client';
+import { StudentGroup } from '@/lib/types';
 import Navbar from './Navbar';
 
 interface NavItem {
@@ -34,6 +36,13 @@ export default function DashboardLayout({ children, role }: DashboardLayoutProps
   const { user, profile, signOut } = useAuth();
   const router = useRouter();
   const { sidebarOpen, setSidebarOpen } = useSidebar();
+  const [studentGroups,setStudentGroups]=useState<StudentGroup[]>([]);
+  useEffect(()=>{
+    if (role!=='student'||!user) return;
+    const controller=new AbortController();
+    apiRequest<{groups:StudentGroup[]}>('/api/groups',{signal:controller.signal}).then(result=>setStudentGroups(result.groups)).catch(()=>setStudentGroups([]));
+    return ()=>controller.abort();
+  },[role,user]);
 
   const handleSignOut = async () => {
     setSidebarOpen(false);
@@ -58,39 +67,32 @@ export default function DashboardLayout({ children, role }: DashboardLayoutProps
     role === 'teacher'
       ? [
           {
-            label: 'Online Exams',
+            label: 'Papers & exams',
             icon: <LayoutGrid className="h-4 w-4" />,
             childrenAlwaysVisible: true,
             children: [
-              { label: 'Exams', href: '/teacher/dashboard' },
-              { label: 'Results', href: '/teacher/results' },
+              { label: 'All papers', href: '/teacher/papers' },
             ],
           },
-          { label: 'Create',  href: '/teacher/exams/new', icon: <BookOpen className="h-4 w-4" /> },
+          { label: 'Create paper',  href: '/teacher/papers?create=1', icon: <BookOpen className="h-4 w-4" /> },
           { label: 'Students', href: '/teacher/students', icon: <Users className="h-4 w-4" /> },
-          { label: 'Marks', href: '/teacher/marks', icon: <ClipboardPenLine className="h-4 w-4" /> },
+          { label: 'Groups', href: '/teacher/groups', icon: <Users className="h-4 w-4" /> },
         ]
       : [
-          {
-            label: 'Online Exams',
-            icon: <BookOpen className="h-4 w-4" />,
-            childrenAlwaysVisible: true,
-            children: [
-              { label: 'Exams', href: '/student/dashboard' },
-              { label: 'Results', href: '/student/results' },
-            ],
-          },
-          ...(profile?.is_student ? [{
-            label: 'Class Progress',
-            href: '/student/progress?view=overall',
+          {label:'Dashboard',href:'/student/dashboard',icon:<LayoutGrid className="h-4 w-4"/>},
+          {label:'My classes',href:'/student/classes',icon:<BookOpen className="h-4 w-4"/>},
+          ...studentGroups.map(group=>({
+            label: group.name,
+            href: `/student/groups/${group.id}?view=overall`,
             icon: <TrendingUp className="h-4 w-4" />,
             children: [
-              { label: 'Overall', href: '/student/progress?view=overall', view: 'overall' },
-              { label: 'Part I', href: '/student/progress?view=part1', view: 'part1' },
-              { label: 'Part II', href: '/student/progress?view=part2', view: 'part2' },
-              { label: 'Top Performers', href: '/student/progress?view=top-performers', view: 'top-performers' },
+              { label: 'Overall', href: `/student/groups/${group.id}?view=overall`, view: 'overall' },
+              { label: 'Part I', href: `/student/groups/${group.id}?view=part1`, view: 'part1' },
+              { label: 'Part II', href: `/student/groups/${group.id}?view=part2`, view: 'part2' },
+              { label: 'Top Performers', href: `/student/groups/${group.id}?view=top-performers`, view: 'top-performers' },
+              { label: 'Exams', href: `/student/groups/${group.id}?view=exams`, view: 'exams' },
             ],
-          }] : []),
+          })),
           { label: 'Profile', href: '/student/profile', icon: <UserRound className="h-4 w-4" /> },
         ];
 
@@ -137,12 +139,13 @@ export default function DashboardLayout({ children, role }: DashboardLayoutProps
                 const childPath = href.split('?')[0];
                 return pathname === childPath || pathname.startsWith(childPath + '/');
               };
+              const queryMatches=!item.href?.includes('create=1')||searchParams.get('create')==='1';
               const isActive = itemPath
-                ? pathname === itemPath || pathname.startsWith(itemPath + '/')
+                ? queryMatches&&(pathname === itemPath || pathname.startsWith(itemPath + '/'))
                 : item.children?.some(child => childPathIsActive(child.href)) || false;
               const selectedView = searchParams.get('view') || 'overall';
               const showChildren = Boolean(item.children && (
-                item.childrenAlwaysVisible || (itemPath && pathname === itemPath)
+                item.childrenAlwaysVisible || (itemPath && (pathname === itemPath || pathname.startsWith(itemPath+'/')))
               ));
               const itemClassName = `flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
                 isActive
@@ -179,7 +182,7 @@ export default function DashboardLayout({ children, role }: DashboardLayoutProps
                     <div className="ml-5 mt-1 space-y-0.5 border-l border-border pl-3">
                       {item.children.map((child) => {
                         const childActive = child.view
-                          ? pathname === '/student/progress' && selectedView === child.view
+                          ? pathname === child.href.split('?')[0] && selectedView === child.view
                           : childPathIsActive(child.href);
                         return (
                           <Link

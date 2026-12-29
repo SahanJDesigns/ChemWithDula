@@ -19,17 +19,16 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: 'Only your personal details can be edited here.' }, { status: 400 });
     }
     const cleanEmail = email.trim().toLowerCase();
-    // Existing profile triggers sync name and phone to the account in this transaction.
-    const [, profiles] = await sql.transaction([
-      sql`UPDATE users SET email = ${cleanEmail}, updated_at = now() WHERE id = ${profile.id}`,
-      sql`UPDATE profiles SET full_name = ${full_name.trim()}, phone = ${phone.trim()}, school = ${school.trim()}
-        WHERE id = ${profile.id} RETURNING *`,
-    ]);
-    const updated = profiles[0];
+    const [updated] = await sql`
+      UPDATE users SET email = ${cleanEmail}, full_name = ${full_name.trim()},
+        phone = ${phone.trim()}, school = ${school.trim()}
+      WHERE id = ${profile.id}
+      RETURNING id, email, full_name, role, phone, school, avatar_url, is_student, created_at
+    `;
     const token = await signToken({
       id: profile.id, email: cleanEmail, role: profile.role, full_name: full_name.trim(),
     });
-    const response = NextResponse.json({ profile: updated, user: { id: profile.id, email: cleanEmail } });
+    const response = NextResponse.json({ profile: { ...updated, has_groups: profile.has_groups }, user: { id: profile.id, email: cleanEmail } });
     response.cookies.set(AUTH_COOKIE_NAME, token, {
       httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/',
       maxAge: 60 * 60 * 24 * 30,

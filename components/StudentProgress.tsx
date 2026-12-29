@@ -13,7 +13,7 @@ import TopPerformers from '@/components/TopPerformers';
 
 type ProgressTab = 'overall' | 'part1' | 'part2' | 'top-performers';
 
-export default function StudentProgress({ studentId }: { studentId?: string }) {
+export default function StudentProgress({ studentId, groupId }: { studentId?: string; groupId?: string }) {
   const searchParams = useSearchParams();
   const [data, setData] = useState<ProgressData | null>(null);
   const [teacherTab, setTeacherTab] = useState<ProgressTab>('overall');
@@ -32,12 +32,13 @@ export default function StudentProgress({ studentId }: { studentId?: string }) {
     setLoading(true);
     setError('');
     setData(null);
-    apiRequest<ProgressData>(`/api/progress${studentId ? `?student_id=${encodeURIComponent(studentId)}` : ''}`, { signal: controller.signal })
+    if (!groupId) { setError(studentId ? 'Choose a group to view progress.' : 'Choose a class to view progress.'); setLoading(false); return () => controller.abort(); }
+    apiRequest<ProgressData>(`/api/workspaces/${groupId}/progress${studentId ? `?student_id=${encodeURIComponent(studentId)}` : ''}`, { signal: controller.signal })
       .then(setData)
       .catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Unable to load progress.'); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [studentId, revision]);
+  }, [studentId, groupId, revision]);
 
   const results = useMemo(() => getReleasedResults(data?.points || []), [data]);
   const overallResults = useMemo(() => [...(data?.points || [])]
@@ -70,12 +71,12 @@ export default function StudentProgress({ studentId }: { studentId?: string }) {
   return (
     <div className="space-y-6">
       
-      {studentId && !data.student.is_student && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">The is_student label is off. Stored marks are retained; this student cannot access Class Progress.</p>}
+      {studentId && !data.student.has_groups && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">This student is not assigned to one of your groups. Stored marks are retained; assign a group to enable class progress.</p>}
       <Tabs value={tab} onValueChange={value => setTeacherTab(value as ProgressTab)}>
         <TabsList className={studentId ? 'grid h-auto w-full max-w-xl grid-cols-2 sm:grid-cols-4' : 'hidden'}>
           <TabsTrigger value="overall">Overall</TabsTrigger><TabsTrigger value="part1">Part I</TabsTrigger><TabsTrigger value="part2">Part II</TabsTrigger><TabsTrigger value="top-performers">Top Performers</TabsTrigger>
         </TabsList>
-        <TabsContent value="top-performers" className="mt-6"><TopPerformers results={results} studentId={data.student.id} /></TabsContent>
+        <TabsContent value="top-performers" className="mt-6"><TopPerformers results={results} studentId={data.student.id} groupId={groupId||''} /></TabsContent>
         {(['overall', 'part1', 'part2'] as const).map(view => (
           <TabsContent key={view} value={view} className="mt-6 space-y-6">
             {visible.length === 0 ? (

@@ -1,30 +1,19 @@
-import { NextResponse } from 'next/server';
 import { sql } from '@/lib/db';
-import { getCurrentProfile } from '@/lib/profile-server';
-import { isUuid, validatePaper } from '@/lib/progress';
-
-export async function PATCH(req: Request, { params }: { params: { id: string } }) {
-  try {
-    const profile = await getCurrentProfile();
-    if (!profile) return NextResponse.json({ error: 'Sign in to edit papers.' }, { status: 401 });
-    if (profile.role !== 'teacher') return NextResponse.json({ error: 'Teacher access required.' }, { status: 403 });
-    if (!isUuid(params.id)) return NextResponse.json({ error: 'Invalid paper.' }, { status: 400 });
-    const body = await req.json();
-    const error = validatePaper(body || {});
-    if (error) return NextResponse.json({ error }, { status: 400 });
-    const [paper] = await sql`
-      UPDATE progress_papers SET title = ${body.title.trim()}, paper_date = ${body.paper_date},
-        part1_max = ${body.part1_max}, part2_max = ${body.part2_max}
-      WHERE id = ${params.id} AND teacher_id = ${profile.id}
-      RETURNING *, part1_max::float8 AS part1_max, part2_max::float8 AS part2_max
-    `;
-    if (!paper) return NextResponse.json({ error: 'Paper not found.' }, { status: 404 });
-    return NextResponse.json({ paper });
-  } catch (error) {
-    if ((error as { code?: string }).code === 'P0001') {
-      return NextResponse.json({ error: 'Maximum marks cannot be lower than marks already recorded.' }, { status: 400 });
-    }
-    console.error('Paper update failed:', error);
-    return NextResponse.json({ error: 'Unable to update this paper.' }, { status: 500 });
-  }
-}
+import { ownedPaper,paperResponse,paperUser,savePaper,PaperError } from '@/lib/papers-server';
+export const dynamic='force-dynamic';
+export async function GET(_req:Request,{params}:{params:{id:string}}) {return paperResponse(async()=>{
+  const user=await paperUser(true),paper=await ownedPaper(params.id,user.id);
+  const questions=paper.delivery_mode==='online'?await sql`SELECT * FROM questions WHERE exam_id=${paper.id} ORDER BY order_index,id`:[];
+  const attempts=paper.delivery_mode==='online'?await sql`SELECT a.id,a.student_id,a.started_at,a.submitted_at,a.score,a.total_points,a.is_graded,
+    u.full_name,u.school FROM exam_attempts a JOIN users u ON u.id=a.student_id WHERE a.exam_id=${paper.id} AND u.role='student' ORDER BY a.started_at DESC`:[];
+  return {paper,questions,attempts};
+});}
+export async function PATCH(req:Request,{params}:{params:{id:string}}) {return paperResponse(async()=>({paper:await savePaper(await req.json(),(await paperUser(true)).id,params.id)}));}
+export async function DELETE(_req:Request,{params}:{params:{id:string}}) {return paperResponse(async()=>{
+  const user=await paperUser(true),paper=await ownedPaper(params.id,user.id);
+  const [data]=await sql`SELECT (SELECT count(*) FROM exam_attempts WHERE exam_id=${paper.id})+
+    (SELECT count(*) FROM paper_marks WHERE paper_id=${paper.id}) AS count`;
+  if (Number(data.count)>0) throw new PaperError('Papers with results or attempts must be unpublished rather than deleted.',409);
+  await sql`DELETE FROM papers WHERE id=${paper.id} AND teacher_id=${user.id}`;
+  return {success:true};
+});}

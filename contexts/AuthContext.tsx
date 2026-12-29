@@ -27,7 +27,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const fetchProfile = async (userId: string) => {
     const { data } = await neon
-      .from('profiles')
+      .from('users')
       .select('*')
       .eq('id', userId)
       .maybeSingle();

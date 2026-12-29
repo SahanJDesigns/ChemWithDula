@@ -32,16 +32,9 @@ export async function POST(req: Request) {
 
     // Insert user into Neon Postgres
     const [newUser] = await sql`
-      INSERT INTO users (email, password_hash, full_name, role, phone)
-      VALUES (${cleanEmail}, ${passwordHash}, ${full_name.trim()}, ${cleanRole}, ${phone.trim()})
-      RETURNING id, email, full_name, role, created_at;
-    `;
-
-    // Insert profile
-    const [newProfile] = await sql`
-      INSERT INTO profiles (id, full_name, role, phone, school, is_student)
-      VALUES (${newUser.id}, ${full_name.trim()}, ${cleanRole}, ${phone.trim()}, ${school.trim()}, ${cleanRole === 'student'})
-      RETURNING *;
+      INSERT INTO users (email, password_hash, full_name, role, phone, school, is_student)
+      VALUES (${cleanEmail}, ${passwordHash}, ${full_name.trim()}, ${cleanRole}, ${phone.trim()}, ${school.trim()}, ${cleanRole === 'student'})
+      RETURNING id, email, full_name, role, phone, school, avatar_url, is_student, created_at, false AS has_groups;
     `;
 
     // Sign session token
@@ -54,7 +47,7 @@ export async function POST(req: Request) {
 
     const response = NextResponse.json({
       user: { id: newUser.id, email: newUser.email },
-      profile: newProfile,
+      profile: newUser,
     });
 
     response.cookies.set(AUTH_COOKIE_NAME, token, {
