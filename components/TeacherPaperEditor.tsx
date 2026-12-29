@@ -293,10 +293,10 @@ export default function TeacherPaperEditor({ paperId }: { paperId: string }) {
               {[
                 ['marks', 'Student marks'],
                 ...(hasOnlinePart1 ? [['questions', 'Part I']] : []),
-                ...(hasOnlinePart2 ? [['part2', 'Part II']] : []),
                 ...(hasOnlinePart1 || attempts.length > 0
                   ? [['attempts', `Part I Attempts (${attempts.length})`]]
                   : []),
+                ...(hasOnlinePart2 ? [['part2', 'Part II']] : []),
                 ...(paper.part2_max > 0 && paper.part2_delivery_mode === 'online'
                   ? [['submissions', 'Part II Attempts']]
                   : []),
