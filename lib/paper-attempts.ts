@@ -39,8 +39,18 @@ export async function onlinePaperSession(groupId: string, paperId: string, user:
     if (availability === 'closed') throw new PaperError('Part I is closed.',409);
     const [key] = await sql`SELECT count(*)::int AS total,count(correct_option)::int AS keyed FROM questions WHERE exam_id=${paperId}`;
     if (!key.total || key.total !== key.keyed) throw new PaperError('The teacher has not completed the answer key.',409);
-    await sql`INSERT INTO exam_attempts (exam_id,student_id) VALUES (${paperId},${user.id}) ON CONFLICT (exam_id,student_id) DO NOTHING`;
+    // Coordinate starts with ZIP imports and recheck the current question key.
+    await sql.transaction([
+      sql`SELECT id FROM papers WHERE id=${paperId} FOR UPDATE`,
+      sql`INSERT INTO exam_attempts (exam_id,student_id)
+        SELECT p.id,${user.id}::uuid FROM papers p WHERE p.id=${paperId} AND p.is_published AND p.part1_max>0 AND p.delivery_mode='online'
+          AND public.student_can_access_paper(p.id,${user.id}::uuid)
+          AND now()>=coalesce(p.start_time,'-infinity'::timestamptz) AND now()<coalesce(p.end_time,'infinity'::timestamptz)
+          AND EXISTS(SELECT 1 FROM questions WHERE exam_id=p.id) AND NOT EXISTS(SELECT 1 FROM questions WHERE exam_id=p.id AND correct_option IS NULL)
+        ON CONFLICT (exam_id,student_id) DO NOTHING`,
+    ]);
     [attempt] = await sql`SELECT * FROM exam_attempts WHERE exam_id=${paperId} AND student_id=${user.id}` as unknown as ExamAttempt[];
+    if (!attempt) throw new PaperError('The paper or its availability changed. Reload before starting Part I.',409);
   }
   if (attempt && !attempt.submitted_at && attemptDeadline(paper,attempt)<=now) attempt=await submitPaperAttempt(paperId,user.id);
   const review = !!attempt?.submitted_at;

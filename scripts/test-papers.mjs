@@ -6,6 +6,15 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import ts from 'typescript';
 import { PGlite } from '@electric-sql/pglite';
+import JSZip from 'jszip';
+
+const pixelPng=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWZkAAAAASUVORK5CYII=','base64');
+async function mcqZip(entries=[['1-3.png',pixelPng],['Q2_b.png',pixelPng]],fields={}){
+ const zip=new JSZip();for(const [name,data] of entries)zip.file(name,data);
+ const form=new FormData();form.append('file',new Blob([await zip.generateAsync({type:'uint8array',compression:'DEFLATE'})],{type:'application/zip'}),'questions.zip');
+ for(const [key,value]of Object.entries(fields))form.append(key,value);
+ return form;
+}
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
@@ -290,12 +299,13 @@ test('rebuilt group paper workspaces preserve and isolate online and physical re
    identity=alice;const point=(await progress(groupA)).body.points.find(point=>point.id===newOnline.id);
    assert.equal(point.part1_score,0);assert.equal(point.part2_score,5);assert.equal(point.combined_score,5);
   });
-  await t.test('PDF access is protected for physical papers and invalid files are rejected',async()=>{
+  await t.test('Part I rejects PDFs and Part II PDF access is protected',async()=>{
    identity=teacher;
    const invalid=new FormData();invalid.append('file',new Blob(['not a PDF'],{type:'application/pdf'}),'bad.pdf');
-   assert.equal((await call('papers/[id]/file','POST',invalid,{id:physical.id})).status,400);
+   assert.equal((await call('papers/[id]/file','POST',invalid,{id:physical.id},'?part=2')).status,400);
    const form=new FormData();form.append('file',new Blob(['%PDF-1.4\n'],{type:'application/pdf'}),'physical.pdf');
-   const uploaded=await call('papers/[id]/file','POST',form,{id:physical.id});assert.equal(uploaded.status,200);
+   assert.equal((await call('papers/[id]/file','POST',form,{id:physical.id})).status,400);
+   const uploaded=await call('papers/[id]/file','POST',form,{id:physical.id},'?part=2');assert.equal(uploaded.status,200);
    const fileId=uploaded.body.pdf_url.split('/')[3],getFile=load('app/api/files/[...slug]/route.ts').GET;
    const request=(id=fileId)=>getFile(new Request('http://localhost/api/files/'+id+'/physical.pdf'),{params:{slug:[id,'physical.pdf']}});
    identity=null;assert.equal((await request()).status,401);identity=outsider;assert.equal((await request(fileId.toUpperCase())).status,403);
@@ -502,6 +512,96 @@ test('rebuilt group paper workspaces preserve and isolate online and physical re
    await assert.rejects(async()=>sql`UPDATE papers SET part1_max=0 WHERE id=${physical.id}`);
    assert.equal((await call('papers','POST',payload('physical',[groupA.id],{part1_max:0,part2_max:0}))).status,400);
    await assert.rejects(async()=>sql`INSERT INTO papers (teacher_id,title,part1_max,part2_max) VALUES (${teacher.id},'No included parts',0,0)`);
+  });
+  await t.test('ZIP images replace only an empty answer sheet, preserving groups and independent Part II',async()=>{
+   identity=teacher;
+   const config=payload('online',[groupA.id,groupB.id],{title:'ZIP question images',part2_max:100,part2_delivery_mode:'online',part2_start_time:'2027-02-01T03:00:00Z',part2_end_time:'2027-02-01T05:00:00Z'});
+   const fresh=(await call('papers','POST',config)).body.paper;
+   await call('papers/[id]/marks','PUT',{student_id:alice.id,part2_score:73},{id:fresh.id});
+   const entries=[['nested/10-5.png',pixelPng],['nested/Q2_b.png',pixelPng],['1-3.png',pixelPng],['notes.txt','Notes'],['__MACOSX/._1-3.png','metadata']];
+   const response=await call('papers/[id]/questions/import','POST',await mcqZip(entries,{custom_answers:JSON.stringify({2:'a'})}),{id:fresh.id});
+   assert.equal(response.status,200);assert.equal(response.body.imported,3);assert.deepEqual(response.body.ignoredFiles,['notes.txt']);
+   const paper=response.body.paper;assert.equal(paper.part1_max,3);assert.equal(paper.question_count,3);assert.equal(paper.part2_max,100);
+   assert.equal(paper.part2_delivery_mode,'online');assert.equal(Date.parse(paper.part2_start_time),Date.parse(config.part2_start_time));
+   assert.deepEqual(paper.groups.map(group=>group.id).sort(),[groupA.id,groupB.id].sort());assert.equal(paper.is_published,false);
+   const questions=(await call('papers/[id]','GET',undefined,{id:fresh.id})).body.questions;
+   assert.deepEqual(questions.map(q=>q.question_text),['Question 1','Question 2','Question 10']);
+   assert.deepEqual(questions.map(q=>q.correct_option),['c','a','e']);assert.ok(questions.every(q=>q.image_url&&q.points===1));
+   assert.equal(Number((await sql`SELECT part2_score FROM paper_marks WHERE paper_id=${fresh.id} AND student_id=${alice.id}`)[0].part2_score),73);
+   const fileId=questions[0].image_url.split('/')[3],getFile=load('app/api/files/[...slug]/route.ts').GET;
+   const image=()=>getFile(new Request('http://localhost'+questions[0].image_url),{params:{slug:[fileId,'1-3.png']}});
+   assert.equal((await image()).status,200);identity=null;assert.equal((await image()).status,401);
+   identity=alice;assert.equal((await image()).status,403);
+   identity=teacher;assert.equal((await call('papers/[id]','PATCH',{...paper,group_ids:[groupA.id,groupB.id],is_published:true},{id:paper.id})).status,200);
+   identity=alice;const started=await session(groupA,paper,'POST');assert.equal(started.status,200);assert.equal(started.body.questions.length,3);
+   assert.equal(JSON.stringify(started.body).includes('correct_option'),false);assert.equal((await image()).status,200);
+   const values=questions.map(q=>({question_id:q.id,selected_option:q.correct_option}));
+   assert.equal((await session(groupA,paper,'PUT',{answers:values})).status,200);
+   const completed=await submit(groupA,paper);assert.equal(completed.body.attempt.score,3);assert.equal(completed.body.attempt.total_points,3);
+   const before=await sql`SELECT * FROM questions WHERE exam_id=${paper.id} ORDER BY id`;
+   identity=teacher;assert.equal((await call('papers/[id]/questions/import','POST',await mcqZip(undefined,{mode:'append'}),{id:paper.id})).status,409);
+   assert.deepEqual(await sql`SELECT * FROM questions WHERE exam_id=${paper.id} ORDER BY id`,before);
+  });
+  await t.test('appending ZIP questions keeps authored questions, caps the paper at 200, and never overwrites original results',async()=>{
+   identity=teacher;
+   const fresh=(await call('papers','POST',payload('online',[groupA.id],{title:'Append ZIP'}))).body.paper;
+   assert.equal((await call('papers/[id]/questions/import','POST',await mcqZip(),{id:fresh.id})).status,200);
+   const before=await sql`SELECT * FROM questions WHERE exam_id=${fresh.id} ORDER BY order_index`;
+   const count=Number((await sql`SELECT count(*) AS count FROM stored_files`)[0].count);
+   assert.equal((await call('papers/[id]/questions/import','POST',await mcqZip(),{id:fresh.id})).status,409);
+   assert.equal(Number((await sql`SELECT count(*) AS count FROM stored_files`)[0].count),count);
+   const appended=await call('papers/[id]/questions/import','POST',await mcqZip([['3-1.png',pixelPng]],{mode:'append'}),{id:fresh.id});
+   assert.equal(appended.status,200);assert.equal(appended.body.paper.question_count,3);assert.equal(appended.body.paper.part1_max,3);
+   assert.deepEqual((await sql`SELECT * FROM questions WHERE exam_id=${fresh.id} ORDER BY order_index`).slice(0,2),before);
+   const full=(await call('papers','POST',payload('online',[groupA.id],{title:'Full question set',question_count:200}))).body.paper;
+   const fullBefore=await sql`SELECT * FROM questions WHERE exam_id=${full.id} ORDER BY id`;
+   assert.equal((await call('papers/[id]/questions/import','POST',await mcqZip([['201-1.png',pixelPng]],{mode:'append'}),{id:full.id})).status,409);
+   assert.deepEqual(await sql`SELECT * FROM questions WHERE exam_id=${full.id} ORDER BY id`,fullBefore);
+  });
+  await t.test('ZIP imports require the owning teacher and Part I; physical marks and online zero grades are retained',async()=>{
+   identity=teacher;
+   const physicalPaper=(await call('papers','POST',payload('physical',[groupA.id],{title:'Physical ZIP reference'}))).body.paper;
+   await call('papers/[id]/marks','PUT',{student_id:alice.id,part1_score:0,part2_score:80},{id:physicalPaper.id});
+   const imported=await call('papers/[id]/questions/import','POST',await mcqZip(),{id:physicalPaper.id});
+   assert.equal(imported.status,200);assert.equal(imported.body.paper.part1_max,50);
+   const [mark]=await sql`SELECT * FROM paper_marks WHERE paper_id=${physicalPaper.id} AND student_id=${alice.id}`;
+   assert.equal(Number(mark.part1_score),0);assert.equal(Number(mark.part2_score),80);
+   const online=(await call('papers','POST',payload('online',[groupA.id],{title:'Keep zero grade'}))).body.paper;
+   await call('papers/[id]/marks','PUT',{student_id:alice.id,part1_score:0},{id:online.id});
+   assert.equal((await call('papers/[id]/questions/import','POST',await mcqZip(),{id:online.id})).status,409);
+   const onlySecond=(await call('papers','POST',payload('physical',[groupA.id],{part1_max:0,part2_max:100}))).body.paper;
+   assert.equal((await call('papers/[id]/questions/import','POST',await mcqZip(),{id:onlySecond.id})).status,400);
+   identity=otherTeacher;assert.equal((await call('papers/[id]/questions/import','POST',await mcqZip(),{id:physicalPaper.id})).status,404);
+   identity=alice;assert.equal((await call('papers/[id]/questions/import','POST',await mcqZip(),{id:physicalPaper.id})).status,403);
+   identity=null;assert.equal((await call('papers/[id]/questions/import','POST',await mcqZip(),{id:physicalPaper.id})).status,401);
+  });
+  await t.test('invalid ZIPs, duplicate questions, invalid images and invalid answer corrections make no changes',async()=>{
+   identity=teacher;const fresh=(await call('papers','POST',payload('online',[groupA.id],{title:'Validate ZIP'}))).body.paper;
+   const before=await sql`SELECT * FROM questions WHERE exam_id=${fresh.id} ORDER BY id`;
+   const files=Number((await sql`SELECT count(*) AS count FROM stored_files`)[0].count);
+   const corrupt=new FormData();corrupt.append('file',new Blob(['not zip']),'bad.zip');
+   assert.equal((await call('papers/[id]/questions/import','POST',corrupt,{id:fresh.id})).status,400);
+   for(const entries of [[['notes.txt','No images']],[['1-1.png',pixelPng],['other/Q1_b.png',pixelPng]],[['1-1.png','invalid image']],[['0-1.png',pixelPng]]])
+    assert.equal((await call('papers/[id]/questions/import','POST',await mcqZip(entries),{id:fresh.id})).status,400);
+   for(const custom_answers of ['invalid','[]','{"1":"x"}','{"100":"a"}'])
+    assert.equal((await call('papers/[id]/questions/import','POST',await mcqZip(undefined,{custom_answers}),{id:fresh.id})).status,400);
+   const oversized=Buffer.alloc(5*1024*1024+1);pixelPng.copy(oversized);
+   assert.equal((await call('papers/[id]/questions/import','POST',await mcqZip([['1-1.png',oversized]]),{id:fresh.id})).status,400);
+   assert.deepEqual(await sql`SELECT * FROM questions WHERE exam_id=${fresh.id} ORDER BY id`,before);
+   assert.equal(Number((await sql`SELECT count(*) AS count FROM stored_files`)[0].count),files);
+  });
+  await t.test('a failed ZIP import rolls back images, questions and maximums together',async()=>{
+   identity=teacher;const fresh=(await call('papers','POST',payload('online',[groupA.id],{title:'Atomic ZIP import'}))).body.paper;
+   const before=await sql`SELECT * FROM questions WHERE exam_id=${fresh.id} ORDER BY id`;
+   const files=Number((await sql`SELECT count(*) AS count FROM stored_files`)[0].count);
+   await database.exec(`CREATE FUNCTION reject_zip_test_image() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+    IF NEW.file_name='Q2_b.png' THEN RAISE EXCEPTION 'Simulated image storage failure' USING ERRCODE='23514'; END IF; RETURN NEW; END; $$;
+    CREATE TRIGGER reject_zip_test_image BEFORE INSERT ON stored_files FOR EACH ROW EXECUTE FUNCTION reject_zip_test_image();`);
+   try{assert.equal((await call('papers/[id]/questions/import','POST',await mcqZip(),{id:fresh.id})).status,400);}
+   finally{await database.exec('DROP TRIGGER reject_zip_test_image ON stored_files; DROP FUNCTION reject_zip_test_image();');}
+   assert.deepEqual(await sql`SELECT * FROM questions WHERE exam_id=${fresh.id} ORDER BY id`,before);
+   assert.equal(Number((await sql`SELECT count(*) AS count FROM stored_files`)[0].count),files);
+   assert.equal(Number((await sql`SELECT part1_max FROM papers WHERE id=${fresh.id}`)[0].part1_max),fresh.part1_max);
   });
  }finally{await database.close();}
 });
